@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page_title }} · 课堂考勤</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/workspace.css">
+</head>
+<body>
+{% macro history_table(items) %}
+<div class="table-wrap">
+<table class="data-table">
+<thead><tr><th>场次</th><th>课程与班级</th><th>开始时间</th><th>已签 / 应到</th><th>未签</th><th>状态</th><th>操作</th></tr></thead>
+<tbody>
+{% for item in items %}
+<tr data-history="{{item.course}}" data-day="{{fmt(item.started,'%Y-%m-%d')}}">
+<td>#{{item.id}}</td><td><strong>{{item.subject}}</strong><small>{{item.title}}</small></td>
+<td>{{fmt(item.started)}}</td>
+<td>{{item.present}} / {{item.total}}</td><td>{{item.total-item.present}}</td>
+<td><span class="badge {{'badge-neutral' if item.ended else 'badge-green'}}">{{item.stop or '签到中'}}</span></td>
+<td><a class="btn btn-secondary btn-sm" href="{{'/reports' if item.ended else '/attend'}}?id={{item.id}}">{{'查看名单' if item.ended else '继续签到'}}</a></td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% if not items %}<div class="empty-state">还没有签到记录</div>{% endif %}
+<div id="noHistory" hidden class="empty-state">没有符合条件的场次</div>
+</div>
+{% endmacro %}
+{% macro choose_course(id) %}
+<select class="form-control" id="{{id}}" aria-label="选择课程与班级">
+{% for c in courses %}<option value="{{c.id}}" data-active="{{c.active or ''}}" {{'selected' if c.id==course.id}}>{{c.subject}} · {{c.title}}（{{c.size}} 人）</option>{% endfor %}
+</select>
+{% endmacro %}
+<div class="app-shell">
+{% include '_sidebar.html' %}
+<div class="main-content">
+{% include '_topbar.html' %}
+<main class="page-body" data-page="{{active_page}}" data-id="{{data.id if data else ''}}" data-course="{{ course.id }}">
+{% if active_page=='dashboard' %}
+<section class="card hero-line spread">
+  <div><div class="eyebrow">教师工作台 · 本机开发版</div><h1>今天的课堂考勤</h1>
+  <p class="muted"><span class="live-date"></span>　·　数据保存在这台电脑上</p></div>
+  <div class="actions"><a class="btn btn-secondary" href="/students">管理名单</a><a class="btn btn-primary" href="/attend">发起签到</a></div>
+</section>
+<section class="numbers four">
+{% for key, value in [('课程班级',courses|length),('今日场次',today|length),('今日已签人次',today|sum(attribute='present')),('正在签到',rounds|rejectattr('ended')|list|length)] %}
+<div class="card metric"><span>{{key}}</span><b>{{value}}</b></div>{% endfor %}
+</section>
+<div class="spread"><h2>最近场次</h2><a href="/reports">全部报表 →</a></div>
+{{history_table(rounds[:8])}}
+{% elif active_page=='students' %}
+<div class="spread"><div><h1>班级与名单</h1><p class="muted">用学号区分同名学生。未录入人脸也可以手动签到。</p></div>
+<button class="btn btn-primary" id="create">＋ 新建班级</button></div>
+<section class="card stack">
+<div class="spread">{{choose_course('rosterCourse')}}<button class="btn btn-secondary" id="edit">编辑名单</button></div>
+<div class="spread"><h2>{{course.title}} · {{roster|length}} 人</h2><a href="/attend?course={{course.id}}">进入课堂签到 →</a></div>
+<div class="table-wrap"><table class="data-table"><thead><tr><th>学号</th><th>姓名</th><th>人脸模板</th><th>操作</th></tr></thead>
+<tbody>{% for s in roster %}
+<tr><td>{{s.number}}</td><td>{{s.name}}</td><td>{{'已录入' if s.enrolled else '未录入'}}</td>
+<td><button class="btn btn-secondary btn-sm" data-enroll="{{s.number}}" data-name="{{s.name}}">{{'重新录入' if s.enrolled else '录入人脸'}}</button>
+{% if s.enrolled %}<button class="btn btn-ghost btn-sm" data-remove="{{s.number}}" data-name="{{s.name}}">移除模板</button>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+<p class="muted">本机测试请使用虚构名单。录入前请确认已获授权。系统仅保存受当前 Windows 账户保护的人脸特征，不保存照片。</p>
+</section>
+<dialog id="editor"><form class="stack" id="rosterForm">
+<h2 id="editorTitle">新建班级</h2>
+<label>课程名称<input id="subject" class="form-control" maxlength="50" required placeholder="如 高等数学"></label>
+<label>班级名称<input id="title" class="form-control" maxlength="50" required placeholder="如 计算机二班"></label>
+<label>学生名单<textarea rows="7" class="form-control" id="list" required placeholder="2026001 学生甲&#10;2026002 学生乙">{% for s in roster %}{{s.number}} {{s.name}}&#10;{% endfor %}</textarea></label>
+<p class="muted">每行填学号和姓名，中间用空格、逗号或制表符分隔，也可从表格复制两列。编辑时请保留完整名单。</p>
+<div class="actions"><button class="btn btn-primary">保存名单</button><button type="button" class="btn btn-secondary" data-close>取消</button></div>
+<p class="error" role="alert"></p></form></dialog>
+{% elif active_page=='attend' and not data %}
+<div><h1>发起课堂签到</h1><p class="muted">选择任课班级。学生无需手机或签到口令。</p></div>
+<div class="split"><form id="newRound" class="card stack">
+<label>课程与班级{{choose_course('course')}}</label>
+<fieldset><legend>结束方式</legend><div class="actions">
+<label class="choice"><input type="radio" name="mode" value="manual" checked>手动结束</label>
+<label class="choice"><input type="radio" name="mode" value="timer">定时结束</label>
+</div></fieldset>
+<label id="duration" hidden>签到时长（分钟）<input class="form-control" type="number" id="minutes" value="10" min="1" max="720" step="1" required disabled></label>
+<p class="muted" id="hint">签到期间可随时停止，结束后自动汇总两份名单。</p>
+<button class="btn btn-primary btn-lg" id="start">开始签到</button></form>
+<section class="card stack"><h2>正在签到</h2>
+{% for r in rounds if not r.ended %}<a class="course-link" href="/attend?id={{r.id}}"><strong>{{r.subject}} · {{r.title}}</strong><small>已签 {{r.present}} / {{r.total}} 人　·　继续签到 →</small></a>
+{% else %}<div class="muted">当前没有进行中的签到。</div>{% endfor %}
+<a href="/students">新增班级或编辑名单 →</a></section></div>
+{% elif active_page=='reports' and not data %}
+<div class="spread"><div><h1>考勤报表</h1><p class="muted">每场单独保存。打开场次可查看两份名单、更正记录或导出 CSV。</p></div>
+<a href="/attend" class="btn btn-primary">发起签到</a></div>
+<div class="card actions"><label>课程与班级<select id="historyCourse" class="form-control"><option value="">全部课程</option>{% for c in courses %}<option value="{{c.id}}">{{c.subject}} · {{c.title}}</option>{% endfor %}</select></label>
+<label>签到日期<input class="form-control" type="date" id="historyDay"></label>
+<button class="btn btn-secondary" id="clear">重置筛选</button></div>
+{{history_table(rounds)}}
+{% elif data %}
+<section class="card spread">
+<div><div class="eyebrow">第 {{data.id}} 场 · {{data.stop or '签到中'}}</div>
+<h1>{{data.subject}} · {{data.title}}</h1>
+<p class="muted">{{fmt(data.started)}} 开始　·　{% if data.ended %}{{fmt(data.ended)}} 结束{% elif data.deadline %}{{fmt(data.deadline,'%H:%M:%S')}} 自动结束　<span id="countdown"></span>{% else %}由老师手动结束{% endif %}</p></div>
+<div class="actions">
+{% if data.ended %}<a href="/reports" class="btn btn-secondary">全部报表</a><a href="/attend?course={{data.course}}" class="btn btn-primary">再开一场</a>
+{% else %}<button class="btn btn-secondary" id="openScan">开启刷脸签到</button><button class="btn btn-danger" id="end">结束签到</button>{% endif %}
+</div></section>
+<div class="numbers four">
+{% for key, id in [('应到人数','total'),('已签到','present'),('未签到','absent'),('签到率','percent')] %}
+<div class="card metric"><span>{{key}}</span><b id="{{id}}">—</b></div>{% endfor %}</div>
+<section class="card stack">
+<div class="spread"><div class="actions" id="tabs">
+<button class="btn btn-secondary" data-scope="all" aria-pressed="true">全部名单</button>
+<button class="btn btn-secondary" data-scope="present">已签到名单</button>
+<button class="btn btn-secondary" data-scope="absent">未签到名单</button></div>
+<input class="form-control" type="search" id="search" placeholder="搜索姓名或学号" aria-label="搜索姓名或学号"></div>
+<div class="spread"><span class="muted" id="shown"></span><a id="export" href="/api/rounds/{{data.id}}/export">导出当前名单 CSV ↓</a></div>
+<div class="table-wrap"><table class="data-table"><thead><tr><th>学号</th><th>姓名</th><th>状态</th><th>签到方式</th><th>签到时间</th><th>操作</th></tr></thead><tbody id="roll"></tbody></table></div>
+<p class="muted">请假代签计入已签到人数，报表单列签到方式。{% if data.ended %}更正记录需填写理由，原操作会保留。{% endif %}</p>
+</section>
+{% if data.ended %}
+<details class="card"><summary>查看操作记录（{{changes|length}}）</summary>
+{% for event in changes %}<p class="event">{{fmt(event.changed)}}　{{event.actor}}　{{event.number}}　{{methods[event.previous]}} → {{methods[event.method]}}　{{event.note}}</p>{% else %}<p>暂无操作。</p>{% endfor %}
+</details>
+<dialog id="correction"><form id="changeForm" class="stack">
+<h2>更正签到记录</h2><p id="who"></p><label>更正为<select class="form-control" id="method"><option value="manual">手动签到</option><option value="leave">请假代签</option><option value="absent">未签到</option></select></label>
+<label>更正理由<input id="note" class="form-control" required maxlength="100"></label><div class="actions"><button class="btn btn-primary">保存更正</button><button type="button" data-close class="btn btn-secondary">取消</button></div><p class="error" role="alert"></p>
+</form></dialog>
+{% endif %}
+<script type="application/json" id="initial">{{data|tojson}}</script>
+{% endif %}
+{% if active_page=='students' or (data and not data.ended) %}
+<dialog id="camera"><section class="stack">
+<h2 id="cameraTitle">刷脸签到</h2>
+<p class="muted">仅在本机处理，不保存照片。请确认已获授权，每次只让一人入镜。未启用活体检测，请核对本人。</p>
+<div class="camera-picker">
+<label for="cameraSelect">摄像头</label>
+<select id="cameraSelect" class="form-control" aria-describedby="cameraHint"><option value="">浏览器默认摄像头</option></select>
+<button id="refreshCameras" type="button" class="btn btn-secondary">刷新设备</button>
+<p id="cameraHint" class="muted" role="status"></p>
+</div>
+<video id="video" hidden autoplay muted playsinline></video>
+<div class="actions"><button id="enable" class="btn btn-primary">确认授权并开启摄像头</button><button id="capture" hidden class="btn btn-primary">拍摄识别</button><button class="btn btn-success" id="approve" hidden>确认签到</button><button data-close class="btn btn-secondary">关闭</button></div>
+<p id="matchText" aria-live="polite"></p><p class="error" role="alert"></p>
+</section></dialog>
+<script src="/static/js/camera.js"></script>
+{% endif %}
+</main></div></div>
+<div class="toast-container" id="toastContainer" role="status"></div>
+<script src="/static/js/sidebar.js"></script>
+<script src="/static/js/workspace.js"></script>
+</body></html>
