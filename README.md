@@ -33,4 +33,6 @@ New-Item -ItemType Directory -Force work\tmp | Out-Null
 node --test web/tests/camera.test.cjs
 ```
 
-项目基于 AttendSmart 部分源码改造。上游版本、署名与模型许可见[第三方说明](THIRD-PARTY.md)。
+## 开源许可
+
+本项目新增代码采用 [MIT 许可](LICENSE)。项目基于 [AttendSmart](https://github.com/Harshadvighe/AttendSmart) 部分源码改造。YuNet 和 SFace 模型分别保留 MIT 和 Apache-2.0 许可。上游版本、署名与模型许可见[第三方说明](THIRD-PARTY.md)。
