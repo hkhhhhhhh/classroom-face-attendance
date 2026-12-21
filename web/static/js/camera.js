@@ -13,7 +13,7 @@ function cameraMessage(error) {
   return (messages[code] || '摄像头未能启动。请刷新设备或更换摄像头，也可先用手动签到。')+'（'+code+'）';
 }
 
-function createCameraPicker(dialog, resetMatch) {
+function createCameraPicker(dialog, resetMatch, onReady=()=>{}) {
   const devices=navigator.mediaDevices;
   const select=dialog.querySelector('#cameraSelect');
   const refresh=dialog.querySelector('#refreshCameras');
@@ -123,6 +123,7 @@ function createCameraPicker(dialog, resetMatch) {
       enable.hidden=true;
       capture.hidden=false;
       select.disabled=enable.disabled=refresh.disabled=false;
+      onReady(live);
     } catch(e) {
       if(!dialog.open || ticket!==attempt)return;
       stop();
@@ -131,4 +132,76 @@ function createCameraPicker(dialog, resetMatch) {
     list();
   };
   return {prepare,stop,get stream(){return stream;}};
+}
+
+// A single scan loop owns one stream. No capture is queued until the previous
+// request settles. Stopping invalidates pending results as well as timers.
+function startContinuousScan({active, complete, readFrame, identify, record, show, onError}) {
+  const controller=new AbortController();
+  const live=()=>!controller.signal.aborted && active();
+  let timer, previous=null, finishedHere=false;
+
+  function stop(){
+    clearTimeout(timer);
+    controller.abort();
+    previous=null;
+  }
+
+  async function scan(){
+    if(!live())return;
+    let delay=550;
+    try{
+      if(complete()){
+        previous=null;
+        if(!finishedHere)show('全班已签到。','success');
+        delay=1500;
+        return;
+      }
+      finishedHere=false;
+      const frame=readFrame();
+      if(!frame){
+        previous=null;
+        show('正在等待摄像头画面…','wait');
+        return;
+      }
+      const started=performance.now();
+      const match=await identify(frame,controller.signal);
+      if(!live())return;
+      if(match.alreadySigned){
+        previous=null;
+        // Older servers return only the flag. Don't stop the stream or
+        // attribute this result to the previous student without an identity.
+        show(match.name ? match.name+'，已签到。' : '已签到。','success');
+        delay=900;
+        return;
+      }
+      if(!match.number || !match.token)throw new Error('识别结果异常，请重新开启摄像头。');
+      if(previous?.number!==match.number || performance.now()-previous.started>4000){
+        previous={number:match.number,started};
+        show('正在核对，请保持正对镜头…');
+        return;
+      }
+      previous=null;
+      await record(match);
+      if(!live())return;
+      finishedHere=complete();
+      show((match.name || match.number)+'，签到成功！','success');
+      delay=1500;
+    }catch(error){
+      if(!live())return;
+      previous=null;
+      if(error.status===422){
+        show(error.message,'wait');
+      }else{
+        stop();
+        onError(error);
+      }
+    }finally{
+      if(live())timer=setTimeout(scan,delay);
+    }
+  }
+
+  show('连续识别中，请靠近摄像头并正对画面中央。');
+  timer=setTimeout(scan,350);
+  return stop;
 }

@@ -19,7 +19,7 @@
     <div class="dropdown-menu hidden" id="userMenu">
       <div class="dropdown-head">
         <div class="fw-6 text-sm">{{ session.get('name','') }}</div>
-        <div class="text-xs text-muted" style="text-transform:capitalize;">{{ {'teacher':'教师','student':'学生','admin':'管理员'}.get(session.get('role'), '用户') }}</div>
+        <div class="text-xs text-muted">{{ '本机旧版记录' if session.user=='teacher' else '个人账号' }}</div>
       </div>
       <a href="/logout" class="dropdown-item danger">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>

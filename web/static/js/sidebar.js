@@ -6,7 +6,11 @@
 
   /* ── Theme ───────────────────────────────────────────────── */
   const root  = document.documentElement;
-  const saved = localStorage.getItem('theme') || 'dark';
+  const themeKey = 'attendance.theme';
+  let saved = 'light';
+  try {
+    if (localStorage.getItem(themeKey) === 'dark') saved = 'dark';
+  } catch {} // Keep the light default if browser storage is blocked.
   root.setAttribute('data-theme', saved);
 
   const SUN  = '<path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z"/>';
@@ -21,19 +25,22 @@
     if (e.target.closest('.theme-btn')) {
       const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       root.setAttribute('data-theme', next);
-      localStorage.setItem('theme', next);
+      try { localStorage.setItem(themeKey, next); } catch {}
       setThemeIcons(next);
     }
   });
 
   /* ── Sidebar collapse ────────────────────────────────────── */
+  if (document.getElementById('loginForm')) return;
   const sidebar = document.getElementById('sidebar');
   if (sidebar) {
-    if (localStorage.getItem('sbCollapsed') === '1') sidebar.classList.add('collapsed');
+    try {
+      if (localStorage.getItem('sbCollapsed') === '1') sidebar.classList.add('collapsed');
+    } catch {}
     const toggle = document.getElementById('sbToggle');
     if (toggle) toggle.addEventListener('click', () => {
       sidebar.classList.toggle('collapsed');
-      localStorage.setItem('sbCollapsed', sidebar.classList.contains('collapsed') ? '1' : '0');
+      try { localStorage.setItem('sbCollapsed', sidebar.classList.contains('collapsed') ? '1' : '0'); } catch {}
     });
 
     /* mobile */

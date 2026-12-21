@@ -1,6 +1,6 @@
-"""Local-only teacher workspace. Each session owns an immutable roster snapshot."""
+"""Account-scoped attendance operations. Each session owns an immutable roster snapshot."""
 import re
-import sqlite3
+from . import database
 import time
 from contextlib import contextmanager
 from datetime import datetime
@@ -42,65 +42,91 @@ def parse_roster(text):
     return students
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS courses(
- id INTEGER PRIMARY KEY, subject TEXT NOT NULL, title TEXT NOT NULL, UNIQUE(subject,title));
-CREATE TABLE IF NOT EXISTS roster(
- course INTEGER NOT NULL REFERENCES courses(id), number TEXT NOT NULL, name TEXT NOT NULL,
- feature BLOB, PRIMARY KEY(course,number));
-CREATE TABLE IF NOT EXISTS rounds(
- id INTEGER PRIMARY KEY, course INTEGER NOT NULL REFERENCES courses(id),
- started INTEGER NOT NULL, deadline INTEGER, ended INTEGER, stop TEXT);
-CREATE UNIQUE INDEX IF NOT EXISTS active_course ON rounds(course) WHERE ended IS NULL;
-CREATE TABLE IF NOT EXISTS marks(
- rid INTEGER NOT NULL REFERENCES rounds(id), number TEXT NOT NULL, name TEXT NOT NULL,
- method TEXT NOT NULL DEFAULT 'absent' CHECK(method in ('absent','manual','leave','face')),
- marked INTEGER, PRIMARY KEY(rid,number));
-CREATE TABLE IF NOT EXISTS changes(
- id INTEGER PRIMARY KEY, rid INTEGER NOT NULL, number TEXT NOT NULL, previous TEXT NOT NULL,
- method TEXT NOT NULL, changed INTEGER NOT NULL, actor TEXT NOT NULL, note TEXT NOT NULL);
-"""
-
-
 def expire(db, now):
-    db.execute("UPDATE rounds SET ended=deadline,stop='到时结束' WHERE ended IS NULL AND deadline<=?", (now,))
-
-
-def connect(path):
-    db = sqlite3.connect(path, timeout=8)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA secure_delete=ON")
-    return db
+    db.execute("""UPDATE rounds SET ended=deadline,stop='到时结束'
+                  WHERE ended IS NULL AND deadline<=?""", (now,))
 
 
 @contextmanager
-def transaction(path, clock=time.time):
-    db = connect(path)
-    try:
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            now = int(clock())
-            expire(db, now)
-            yield db, now
-    finally:
-        db.close()
+def transaction(path, clock=time.time, *, owner="teacher"):
+    with database.transaction(path, owner=owner) as db:
+        # Serialize operations for one workspace, including the read/modify/write
+        # sequence for attendance. Different PostgreSQL accounts can run in parallel.
+        lock = " FOR UPDATE" if db.postgres else ""
+        require(db.execute("SELECT username FROM accounts WHERE username=?" + lock, (owner,)).fetchone(),
+                "请重新登录。", 401)
+        now = int(clock())
+        db.execute("""UPDATE rounds SET ended=deadline,stop='到时结束'
+                      WHERE ended IS NULL AND deadline<=?
+                      AND course IN (SELECT id FROM courses WHERE owner=?)""", (now, owner))
+        yield db, now
 
 
 def initialize(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = connect(path)
-    try:
-        db.executescript(SCHEMA)
-    finally:
-        db.close()
-    with transaction(path) as (db, _):
-        if not db.execute("SELECT 1 FROM courses LIMIT 1").fetchone():
-            save_roster(db, "高等数学", "计算机一班（示例）", "T001 学生甲\nT002 学生乙\nT003 学生丙")
+    database.initialize(path)
+    if not isinstance(path, database.Postgres):
+        with transaction(path) as (db, _):
+            if not courses(db):
+                save_roster(db, "高等数学", "计算机一班（示例）", "T001 学生甲\nT002 学生乙\nT003 学生丙")
+
+
+def courses(db):
+    return [dict(r) for r in db.execute("""
+        SELECT c.id,c.subject,c.title,count(s.number) AS size,count(s.feature) AS enrolled,
+               (SELECT id FROM rounds WHERE course=c.id AND ended IS NULL) AS active
+        FROM courses c LEFT JOIN roster s ON s.course=c.id
+        WHERE c.owner=? GROUP BY c.id ORDER BY c.id DESC""", (db.owner,))]
+
+
+def roster(db, cid):
+    course(db, cid)
+    return [dict(r) for r in db.execute("""SELECT number,name,feature IS NOT NULL AS enrolled
+            FROM roster WHERE course=? ORDER BY number""", (cid,))]
+
+
+def changes(db, rid):
+    info(db, rid)
+    return [dict(r) for r in db.execute("SELECT * FROM changes WHERE rid=? ORDER BY id DESC", (rid,))]
+
+
+def check_enrollment(db, cid, number, name):
+    course(db, cid)
+    row = db.execute("SELECT name FROM roster WHERE course=? AND number=?", (cid, number)).fetchone()
+    require(row and row["name"] == name, "名单已变化，请刷新。", 409)
+    require(not active(db, cid), "请先结束本班签到。", 409)
+
+
+def active(db, cid):
+    return db.execute("SELECT id FROM rounds WHERE course=? AND ended IS NULL", (cid,)).fetchone()
+
+
+def has_features(db, cid):
+    course(db, cid)
+    return db.execute("SELECT 1 FROM roster WHERE course=? AND feature IS NOT NULL LIMIT 1", (cid,)).fetchone()
+
+
+def features(db, cid):
+    course(db, cid)
+    return db.execute("SELECT number,feature FROM roster WHERE course=? AND feature IS NOT NULL", (cid,))
+
+
+def set_feature(db, cid, number, value):
+    course(db, cid)
+    db.execute("UPDATE roster SET feature=? WHERE course=? AND number=?", (value, cid, number))
+
+
+def student_mark(db, rid, number):
+    info(db, rid)
+    return db.execute("SELECT name,method FROM marks WHERE rid=? AND number=?", (rid, number)).fetchone()
+
+
+def end(db, rid, now):
+    info(db, rid)
+    db.execute("UPDATE rounds SET ended=?,stop='手动结束' WHERE id=? AND ended IS NULL", (now, rid))
 
 
 def course(db, cid):
-    row = db.execute("SELECT * FROM courses WHERE id=?", (cid,)).fetchone()
+    row = db.execute("SELECT id,subject,title FROM courses WHERE id=? AND owner=?", (cid, db.owner)).fetchone()
     require(row, "班级不存在。", 404)
     return dict(row)
 
@@ -108,19 +134,19 @@ def course(db, cid):
 def save_roster(db, subject, title, text, cid=None):
     students = parse_roster(text)
     if cid is None:
-        try:
-            cid = db.execute("INSERT INTO courses(subject,title) VALUES(?,?)",
-                             (field(subject, "课程名"), field(title, "班级名"))).lastrowid
-        except sqlite3.IntegrityError:
-            raise Problem("这个课程班级已经存在，请在原名单上编辑。", 409)
+        row = db.execute("""INSERT INTO courses(owner,subject,title) VALUES(?,?,?)
+                            ON CONFLICT(owner,subject,title) DO NOTHING RETURNING id""",
+                         (db.owner, field(subject, "课程名"), field(title, "班级名"))).fetchone()
+        require(row, "这个课程班级已经存在，请在原名单上编辑。", 409)
+        cid = row["id"]
     else:
         course(db, cid)
-        require(not db.execute("SELECT 1 FROM rounds WHERE course=? AND ended IS NULL", (cid,)).fetchone(),
+        require(not active(db, cid),
                 "正在签到，结束后再修改名单。", 409)
         for row in db.execute("SELECT number,name FROM roster WHERE course=?", (cid,)).fetchall():
             if students.get(row["number"]) != row["name"]:
                 db.execute("DELETE FROM roster WHERE course=? AND number=?", (cid, row["number"]))
-    db.executemany("INSERT OR IGNORE INTO roster(course,number,name) VALUES(?,?,?)",
+    db.executemany("INSERT INTO roster(course,number,name) VALUES(?,?,?) ON CONFLICT(course,number) DO NOTHING",
                    [(cid, num, name) for num, name in students.items()])
     return cid
 
@@ -128,11 +154,12 @@ def save_roster(db, subject, title, text, cid=None):
 def start(db, cid, minutes, now):
     course(db, cid)
     require(type(minutes) is int and 0 <= minutes <= 720, "请设定 1 至 720 分钟，或选择手动结束。")
-    try:
-        rid = db.execute("INSERT INTO rounds(course,started,deadline) VALUES(?,?,?)",
-                         (cid, now, now + minutes*60 if minutes else None)).lastrowid
-    except sqlite3.IntegrityError:
-        raise Problem("该班正在签到，请先进入当前场次。", 409)
+    # Never reuse a deleted ID: an old tab or confirmation must not target a later class.
+    require(not active(db, cid), "该班正在签到，请先进入当前场次。", 409)
+    rid = db.execute("""UPDATE round_sequence SET last_id=last_id+1
+                        WHERE singleton=1 RETURNING last_id""").fetchone()["last_id"]
+    db.execute("INSERT INTO rounds(id,course,started,deadline) VALUES(?,?,?,?)",
+               (rid, cid, now, now + minutes*60 if minutes else None))
     added = db.execute("""INSERT INTO marks(rid,number,name)
                          SELECT ?,number,name FROM roster WHERE course=?""", (rid,cid))
     require(added.rowcount, "班级名单为空，无法开始签到。")
@@ -141,9 +168,16 @@ def start(db, cid, minutes, now):
 
 def info(db, rid):
     row = db.execute("""SELECT r.*,c.subject,c.title FROM rounds r JOIN courses c
-                        ON c.id=r.course WHERE r.id=?""", (rid,)).fetchone()
+                        ON c.id=r.course WHERE r.id=? AND c.owner=?""", (rid,db.owner)).fetchone()
     require(row, "未找到该场签到。", 404)
     return dict(row)
+
+
+def delete_round(db, rid):
+    require(info(db, rid)["ended"] is not None, "请先结束该场签到，再删除记录。", 409)
+    db.execute("DELETE FROM changes WHERE rid=?", (rid,))
+    db.execute("DELETE FROM marks WHERE rid=?", (rid,))
+    db.execute("DELETE FROM rounds WHERE id=?", (rid,))
 
 
 def update_mark(db, rid, num, method, now, note="", correction=False):
@@ -160,7 +194,7 @@ def update_mark(db, rid, num, method, now, note="", correction=False):
     db.execute("UPDATE marks SET method=?,marked=? WHERE rid=? AND number=?",
                (method, None if method=="absent" else now, rid, num))
     db.execute("""INSERT INTO changes(rid,number,previous,method,changed,actor,note)
-                  VALUES(?,?,?,?,?,'teacher',?)""", (rid,num,before,method,now,note))
+                  VALUES(?,?,?,?,?,?,?)""", (rid,num,before,method,now,db.owner,note))
     return True
 
 
@@ -177,9 +211,9 @@ def detail(db, rid, now):
 
 def history(db):
     return [dict(r) for r in db.execute("""
-        SELECT r.*,c.subject,c.title, count(*) AS total, SUM(m.method!='absent') AS present
+        SELECT r.*,c.subject,c.title, count(*) AS total, SUM(CASE WHEN m.method!='absent' THEN 1 ELSE 0 END) AS present
         FROM rounds r JOIN courses c ON c.id=r.course JOIN marks m ON m.rid=r.id
-        GROUP BY r.id ORDER BY r.started DESC,r.id DESC""")]
+        WHERE c.owner=? GROUP BY r.id,c.id ORDER BY r.started DESC,r.id DESC""", (db.owner,))]
 
 
 def fmt(ts, pattern="%Y-%m-%d %H:%M:%S"):

@@ -33,6 +33,12 @@ input[type=radio]{accent-color:var(--blue)}
 #rosterCourse,#historyCourse{width:auto;max-width:100%}
 .course-link{color:var(--txt)}
 #roll button+button{margin-left:6px}
+.delete-round{margin-left:6px;color:#b91c1c;background:var(--red-dim);border-color:rgba(220,38,38,.25)}
+[data-theme="dark"] .delete-round{color:#fca5a5}
+.delete-round:hover,.delete-round:focus-visible{border-color:var(--red)}
+#deleteDetails{padding:12px 14px;background:var(--bg);border-radius:10px;overflow-wrap:anywhere}
+#deleteWarning{line-height:1.7;font-size:14px}
+#backupRound{margin-right:auto;align-self:center}
 .data-table th,.data-table td{white-space:nowrap}
 .data-table td{padding:13px 15px}
 .data-table td strong{font-weight:600}
@@ -49,6 +55,16 @@ dialog::backdrop{background:rgba(4,10,25,.65);backdrop-filter:blur(4px)}
 .camera-picker label{font-size:14px;font-weight:600}
 #cameraSelect{min-width:0;width:100%;text-overflow:ellipsis}
 #camera .error{overflow-wrap:anywhere;line-height:1.6}
+#matchText{padding:10px 14px;background:var(--blue-dim);border-radius:10px;font-weight:600;overflow-wrap:anywhere;line-height:1.5}
+#matchText[data-kind="success"]{background:var(--green-dim);border-left:4px solid var(--green)}
+#matchText[data-kind="wait"]{background:var(--amber-dim);border-left:4px solid var(--amber)}
+#scanTime{font-variant-numeric:tabular-nums}
+#endScanRound{margin-left:auto}
+@media(max-height:800px){
+  #camera{padding:16px 20px}
+  #camera .stack{gap:9px}
+  #camera video{max-height:34vh}
+}
 video{width:100%;aspect-ratio:4/3;max-height:40vh;background:#0a1020;border-radius:12px;object-fit:contain;transform:scaleX(-1)}
 .toast-container{top:6px;bottom:auto;right:50%;transform:translateX(50%);max-width:92vw}
 .toast-container .toast{pointer-events:none;animation:none;max-width:min(92vw,500px);min-width:0;padding:10px 16px}

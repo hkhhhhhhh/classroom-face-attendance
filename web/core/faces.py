@@ -1,68 +1,85 @@
-"""Local image handling and Windows per-user data protection. Never write frames."""
+"""Face operations shared by teacher enrolment and attendance."""
 import base64
-import ctypes as ct
 from io import BytesIO
+import math
 import threading
+
 import numpy as np
 from PIL import Image
-from . import recognition
-from .store import require, Problem
+
+from . import face_templates as templates
+from .face_engine import FaceEngine, InvalidFrame, default_engine
+from .store import Problem, require
 
 
-class Blob(ct.Structure):
-    _fields_ = [("size", ct.c_uint32), ("ptr", ct.c_void_p)]
+# OpenCV shares its detector and recognizer across requests.
+_inference_lock = threading.Lock()
 
 
-def protect(data, decrypt=False):
-    # CryptProtectData defaults to the current Windows user. Never fall back to plaintext.
-    raw = ct.create_string_buffer(data)
-    src, dst = Blob(len(data), ct.addressof(raw)), Blob()
-    fn = ct.windll.crypt32.CryptUnprotectData if decrypt else ct.windll.crypt32.CryptProtectData
-    ok = fn(ct.byref(src), None, None, None, None, 1, ct.byref(dst))
-    require(ok, "当前 Windows 用户无法处理该人脸模板，请使用手动签到。", 503)
-    try:
-        return ct.string_at(dst.ptr, dst.size)
-    finally:
-        ct.windll.kernel32.LocalFree(ct.c_void_p(dst.ptr))
-
-
-lock = threading.Lock()
-
-
-def feature(encoded):
+def decode_frame(encoded):
     require(isinstance(encoded, str) and encoded.startswith("data:image/jpeg;base64,"), "需要摄像头画面。")
     try:
         raw = base64.b64decode(encoded.split(",", 1)[1], validate=True)
         with Image.open(BytesIO(raw), formats=["JPEG"]) as img:
             require(100 <= img.width <= 1280 and 100 <= img.height <= 1280, "画面尺寸不合适。")
-            frame = np.array(img.convert("RGB"))[:, :, ::-1].copy()
-        with lock:
-            require(not recognition.is_blurry(frame), "画面模糊，请保持稳定并改善光线。", 422)
-            vec = recognition.get_embedding(frame)
-            require(vec.shape == (128,) and np.isfinite(vec).all(), "人脸特征无效。", 422)
-            return vec
-    except Problem:
-        raise
-    except ValueError:
-        raise Problem("请确保画面中只有一张清晰的正脸。", 422)
-    except Exception:
-        raise Problem("无法读取画面或模型，请检查本机模型和摄像头。", 503)
+            return np.array(img.convert("RGB"))[:, :, ::-1].copy()
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise Problem("画面无效，请重新拍摄。", 422) from exc
 
 
-def ranking(db, cid, vector, exclude=None):
-    rows = db.execute("SELECT number,feature FROM roster WHERE course=? AND feature IS NOT NULL", (cid,))
-    scores = []
-    for row in rows:
-        if row["number"] == exclude:
-            continue
-        vec = np.frombuffer(protect(row["feature"], decrypt=True), dtype=np.float32)
-        require(vec.size == 128 and np.isfinite(vec).all(), "模板读取失败，请重新录入。")
-        scores.append((recognition.cosine_similarity(vector, vec), row["number"]))
-    return sorted(scores, reverse=True)
+class FaceService:
+    def __init__(self, engine: FaceEngine | None = None):
+        self.engine = engine if engine is not None else default_engine()
+        self.profile = self.engine.profile
 
+    def extract(self, image, *, for_attendance=False):
+        """Run inference outside the database transaction."""
+        frame = decode_frame(image)
+        try:
+            # Engines without a queue-specific policy keep strict single-face checks.
+            extract = self.engine.extract
+            if for_attendance:
+                extract = getattr(self.engine, "extract_for_attendance", extract)
+            with _inference_lock:
+                vec = np.asarray(extract(frame), dtype=np.float32)
+        except InvalidFrame as exc:
+            raise Problem(str(exc), 422) from exc
+        except Exception as exc:
+            raise Problem("无法读取画面或模型，请检查本机模型和摄像头。", 503) from exc
+        require(vec.shape == (self.profile.dimensions,) and np.isfinite(vec).all() and vec.any(),
+                "人脸特征无效。", 422)
+        return vec
 
-def candidate(scores):
-    require(scores, "该班尚未录入人脸，请使用手动签到。", 422)
-    require(scores[0][0] >= .50 and (len(scores) == 1 or scores[0][0]-scores[1][0] >= .08),
-            "没有明确匹配，请重新拍摄或使用手动签到。", 422)
-    return scores[0][1]
+    def _scores(self, db, cid, probe, exclude=None):
+        scores = []
+        for number, saved in templates.classmates(db, cid, self.profile, exclude):
+            if saved is None:
+                # Allow re-enrolment one person at a time, but never identify against
+                # an incomplete set of enrolled students during a model change.
+                require(exclude is not None, "班内存在其他模型的模板，请先重新录入或移除，或使用手动签到。", 409)
+                continue
+            try:
+                score = float(self.engine.similarity(probe, saved))
+            except Exception as exc:
+                raise Problem("人脸比对失败，请使用手动签到。", 503) from exc
+            require(math.isfinite(score), "人脸比对结果无效，请使用手动签到。", 503)
+            scores.append((score, number))
+        return sorted(scores, reverse=True)
+
+    def register(self, db, cid, number, probe):
+        matches = self._scores(db, cid, probe, exclude=number)
+        require(not matches or matches[0][0] < self.profile.duplicate_threshold,
+                "与其他学生的人脸相似，请核对身份。", 409)
+        templates.save(db, cid, number, self.profile, probe)
+
+    def remove(self, db, cid, number):
+        templates.remove(db, cid, number)
+
+    def identify(self, db, cid, probe):
+        scores = self._scores(db, cid, probe)
+        require(scores, "该班尚未录入人脸，请使用手动签到。", 422)
+        best, number = scores[0]
+        require(best >= self.profile.match_threshold and
+                (len(scores) == 1 or best - scores[1][0] >= self.profile.min_gap),
+                "没有明确匹配，请重新拍摄或使用手动签到。", 422)
+        return number

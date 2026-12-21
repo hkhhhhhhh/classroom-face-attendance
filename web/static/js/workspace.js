@@ -19,11 +19,11 @@ function fail(error) {
   if (box) box.textContent=error.message;
   else notify(error.message,'error');
 }
-async function api(url, body) {
+async function api(url, body, signal) {
   let response;
   try {
     response = await fetch(url, body === undefined ? {} : {
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal
     });
   } catch {
     throw new Error('无法连接本机服务，请确认启动窗口仍在运行。');
@@ -31,7 +31,7 @@ async function api(url, body) {
   if(response.status===401) location.assign('/login');
   if(!response.headers.get('Content-Type')?.includes('application/json')) throw new Error('请求失败，请重试。');
   const result=await response.json();
-  if(!response.ok) throw new Error(result.error || '操作失败，请刷新后重试。');
+  if(!response.ok) throw Object.assign(new Error(result.error || '操作失败，请刷新后重试。'),{status:response.status});
   return result;
 }
 async function run(action) {
@@ -52,13 +52,13 @@ document.querySelectorAll('[data-close]').forEach(button=>{
   button.onclick=()=>button.closest('dialog').close();
 });
 
-if($('rosterCourse')){
-  $('rosterCourse').onchange=e=>location.assign('/students?course='+e.target.value);
+if($('rosterForm')){
+  if($('rosterCourse')) $('rosterCourse').onchange=e=>location.assign('/students?course='+e.target.value);
   const original=$('list').value;
   let editing=false;
   function editRoster(edit){
     editing=edit;
-    const course=$('rosterCourse').selectedOptions[0];
+    const course=$('rosterCourse')?.selectedOptions[0];
     if(edit && course.dataset.active) return notify('请先结束本班签到。','info');
     $('editorTitle').textContent=edit?'编辑名单':'新建班级';
     $('subject').disabled=$('title').disabled=edit;
@@ -68,7 +68,8 @@ if($('rosterCourse')){
     openDialog('editor');
   }
   $('create').onclick=()=>editRoster(false);
-  $('edit').onclick=()=>editRoster(true);
+  if($('edit')) $('edit').onclick=()=>editRoster(true);
+  if(!cid && new URLSearchParams(location.search).get('new')==='1')editRoster(false);
   $('rosterForm').onsubmit=e=>{
     e.preventDefault();
     if(editing&&!confirm('用当前完整名单更新本班？移除或改名的学生将同时移除人脸模板，历史签到不受影响。'))return;
@@ -114,6 +115,38 @@ if($('historyDay')){
   $('clear').onclick=()=>{$('historyCourse').value=$('historyDay').value='';filter();};
 }
 
+if($('deleteRound')){
+  const dialog=$('deleteRound');
+  const submit=$('confirmDelete');
+  document.querySelectorAll('[data-delete-round]').forEach(button=>{
+    button.onclick=()=>{
+      if(waiting)return;
+      const {deleteRound:id,courseLabel,started}=button.dataset;
+      const url='/api/rounds/'+id;
+      $('deleteTitle').textContent='删除第 '+id+' 场签到？';
+      $('deleteCourse').textContent=courseLabel;
+      $('deleteTime').textContent='开始时间　'+started;
+      $('backupRound').href=url+'/export';
+      submit.onclick=()=>run(async()=>{
+        submit.disabled=true;
+        try{
+          await api(url+'/delete',{confirm:true});
+          dialog.close();
+          button.closest('tr').remove();
+          // Refresh dashboard totals and backfill its eight latest rows.
+          if(!$('historyDay') || !document.querySelector('tr[data-history]')){
+            location.reload();
+            return;
+          }
+          $('historyDay').onchange();
+          notify('第 '+id+' 场签到已删除');
+        }finally{submit.disabled=false;}
+      });
+      openDialog('deleteRound');
+    };
+  });
+}
+
 function makeButton(text, fn, style='secondary'){
   const button=document.createElement('button');
   button.type='button';
@@ -124,6 +157,7 @@ function makeButton(text, fn, style='secondary'){
 }
 function render(){
   for(const key of ['total','present','absent'])$(key).textContent=state[key];
+  if($('scanCount'))$('scanCount').textContent='已签 '+state.present+' / '+state.total+'　未签 '+state.absent;
   $('percent').textContent=(100*state.present/state.total).toFixed(1)+'%';
   const query=$('search').value.trim().toLowerCase();
   const list=state.records.filter(s=>
@@ -159,8 +193,7 @@ function render(){
 }
 function mark(s,method){
   return run(async()=>{
-    state=await api(path+'/mark',{number:s.number,method,token:s.token});
-    if(method==='face')$('camera').close();
+    state=await api(path+'/mark',{number:s.number,method});
     render();
     notify(s.name+' · '+(state.changed?(method==='absent'?'已撤销签到':methods[method]+'成功'):'无需重复签到'));
   });
@@ -184,6 +217,7 @@ function stopCamera(){
 }
 function showResult(){
   stopCamera();
+  if($('camera')?.open)$('camera').close();
   location.replace('/reports?id='+rid);
 }
 async function refresh(){
@@ -203,7 +237,12 @@ function tick(){
   if(!state.deadline||state.ended)return;
   const remaining=Math.max(0,Math.ceil((state.deadline*1000-Date.now()-serverOffset)/1000));
   $('countdown').textContent='剩余 '+Math.floor(remaining/60)+' 分 '+remaining%60+' 秒';
-  if(!remaining){ stopCamera();refresh(); }
+  if($('scanTime'))$('scanTime').textContent=$('countdown').textContent;
+  if(!remaining){
+    stopCamera();
+    if($('camera')?.open)$('camera').close();
+    refresh();
+  }
 }
 if(state){
   render();
@@ -215,8 +254,12 @@ if(state){
   });
   if(!state.ended){
     $('end').onclick=()=>{
-      if(confirm('确认结束本场签到并生成报表？'))run(async()=>{await api(path+'/end',{});showResult();});
+      if(confirm('确认结束本场签到并生成报表？')){
+        stopCamera();
+        run(async()=>{await api(path+'/end',{});showResult();});
+      }
     };
+    if($('endScanRound'))$('endScanRound').onclick=$('end').onclick;
     setInterval(refresh,3500);
     setInterval(tick,1000);
     tick();
@@ -226,23 +269,85 @@ if(state){
 if($('camera')){
   const dialog=$('camera');
   const video=$('video');
-  let target=null, match=null;
-  if(typeof createCameraPicker==='function' && $('cameraSelect'))picker=createCameraPicker(dialog,()=>{
-    match=null;
-    $('matchText').textContent='';
-    $('approve').hidden=true;
-  });
+  const canvas=document.createElement('canvas');
+  let target=null, stopScan=null, lastFrame=-1;
+
+  function show(message,kind='info'){
+    const box=$('matchText');
+    if(!box)return;
+    box.dataset.kind=kind;
+    if(box.textContent!==message)box.textContent=message;
+  }
+  function reset(){
+    stopScan?.();
+    stopScan=null;
+    lastFrame=-1;
+    show('');
+    canvas.width=0;
+  }
+  function frame(){
+    if(!picker.stream || !video.videoWidth || !video.videoHeight || video.readyState<2)return null;
+    const track=picker.stream.getVideoTracks()[0];
+    if(!track || track.muted || track.readyState==='ended' || video.paused)return null;
+    if(!target && video.currentTime===lastFrame)return null;
+    lastFrame=video.currentTime;
+    const scale=Math.min(640/video.videoWidth,1280/video.videoHeight);
+    canvas.width=Math.round(scale*video.videoWidth);
+    canvas.height=Math.round(scale*video.videoHeight);
+    canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg',0.9);
+  }
+  async function record(result){
+    // A submitted write may finish after a pause. Keep the roster in sync, but
+    // never reuse a stale recognition result in another camera session.
+    const ticket=++version;
+    const updated=await api(path+'/mark',{method:'face',number:result.number,token:result.token});
+    if(ticket===version){
+      version++;
+      state=updated;
+      render();
+    }
+  }
+  function beginScan(stream){
+    if(target)return;
+    $('capture').textContent='暂停识别';
+    const active=()=>dialog.open && !document.hidden && picker.stream===stream && !state.ended &&
+      (!state.deadline || Date.now()+serverOffset<state.deadline*1000);
+    stopScan=startContinuousScan({
+      active,
+      complete:()=>state.absent===0,
+      readFrame:frame,
+      identify:(image,signal)=>api(path+'/match',{image,continuous:true},signal),
+      record,
+      show,
+      onError:error=>{
+        stopCamera();
+        fail(error);
+        if(error.status===409)refresh();
+      }
+    });
+  }
+  if(typeof createCameraPicker==='function' && $('cameraSelect'))
+    picker=createCameraPicker(dialog,reset,beginScan);
+
   function camera(person){
-    if(!picker)return notify('摄像头组件未加载。请重启 Start-Web.cmd，用新网址登录。','error');
+    if(!picker || (!person && (!$('scanTime') || typeof startContinuousScan!=='function')))
+      return notify('摄像头组件未加载。请重启 Start-Web.cmd，用新网址登录。','error');
     target=person;
-    $('cameraTitle').textContent=target?'录入人脸 · '+target.name+' '+target.number:'刷脸签到';
-    $('capture').textContent=target?'拍摄并保存模板':'拍摄识别';
+    $('cameraTitle').textContent=target?'录入人脸 · '+target.name+' '+target.number:'连续刷脸签到';
+    $('capture').textContent=target?'拍摄并保存模板':'暂停识别';
+    if(!target && !state.deadline)$('scanTime').textContent='手动结束';
     openDialog('camera');
     picker.prepare();
   }
   dialog.onclose=()=>{if(!dialog.open)stopCamera();};
   window.addEventListener('pagehide',stopCamera);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&dialog.open)dialog.close();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden && dialog.open){
+      stopCamera();
+      $('cameraHint').textContent='页面已切到后台，摄像头已关闭。请重新开启。';
+    }
+  });
   if($('openScan'))$('openScan').onclick=()=>camera(null);
   document.querySelectorAll('[data-enroll]').forEach(b=>b.onclick=()=>camera({number:b.dataset.enroll,name:b.dataset.name}));
   document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{
@@ -251,29 +356,22 @@ if($('camera')){
       location.reload();
     });
   });
-  $('capture').onclick=()=>run(async()=>{
-    const stream=picker.stream;
-    match=null;
-    $('approve').hidden=true;
-    $('matchText').textContent='';
-    dialog.querySelector('.error').textContent='';
-    if(!stream||!video.videoWidth)throw new Error('请等画面稳定后再拍摄。');
-    const frame=document.createElement('canvas');
-    frame.width=640;
-    frame.height=Math.round(640*video.videoHeight/video.videoWidth);
-    frame.getContext('2d').drawImage(video,0,0,frame.width,frame.height);
-    const image=frame.toDataURL('image/jpeg',0.9);
+  $('capture').onclick=()=>{
+    if(!picker?.stream)return;
     if(target){
-      await api('/api/classes/'+cid+'/face',{...target,image,consent:true});
-      stopCamera();
-      location.reload();
-    }else{
-      const result=await api(path+'/match',{image});
-      if(picker.stream!==stream||!dialog.open)return;
-      match=result;
-      $('matchText').textContent='请核对本人及学号　'+match.name+' · '+match.number+'（20 秒内确认）';
-      $('approve').hidden=false;
+      return run(async()=>{
+        const image=frame();
+        if(!image)throw new Error('请等画面稳定后再拍摄。');
+        await api('/api/classes/'+cid+'/face',{...target,image,consent:true});
+        stopCamera();
+        location.reload();
+      });
     }
-  });
-  $('approve').onclick=()=>{if(match)mark(match,'face');};
+    if(stopScan){
+      stopScan();
+      stopScan=null;
+      $('capture').textContent='继续识别';
+      show('已暂停识别，摄像头仍在预览。','wait');
+    }else beginScan(picker.stream);
+  };
 }
