@@ -1,0 +1,34 @@
+<view class="screen">
+  <view class="warning" wx:if="{{error}}">{{error}}</view>
+  <view wx:if="{{editing}}">
+    <view class="heading">{{course ? course.subject + ' · ' + course.title : '新建班级'}}</view>
+    <block wx:if="{{!course}}">
+      <input data-field="subject" bindinput="fieldInput" class="input" maxlength="50" placeholder="课程名称" />
+      <input data-field="title" bindinput="fieldInput" class="input" maxlength="50" placeholder="班级名称" />
+    </block>
+    <view class="section">学生名单</view>
+    <view class="muted">每行填写学号和姓名，以空格或逗号分隔，最多 1000 人。请使用虚构名单。</view>
+    <textarea class="input roster" data-field="roster" bindinput="fieldInput" maxlength="-1" value="{{original}}" placeholder="001 学生甲" />
+    <button class="action" bindtap="save" disabled="{{busy}}" loading="{{busy}}">保存名单</button>
+    <view class="note" bindtap="cancel">取消</view>
+  </view>
+  <block wx:elif="{{course}}">
+    <view class="heading">{{course.subject}} · {{course.title}}</view>
+    <view class="panel box">
+      <navigator wx:if="{{course.active}}" class="action" url="/pages/round/index?id={{course.active}}">继续签到</navigator>
+      <view wx:else>
+        <view class="row timer">定时结束<switch color="#087663" checked="{{timed}}" bindchange="toggleTimer" /></view>
+        <input wx:if="{{timed}}" class="input" bindinput="timeInput" maxlength="3" type="number" placeholder="签到时长，1 至 720 分钟" />
+        <button class="action" bindtap="start" disabled="{{busy}}">发起签到</button>
+      </view>
+    </view>
+    <view class="row">
+      <text class="heading">名单 · {{course.roster.length}} 人</text>
+      <text wx:if="{{!course.active && !busy}}" class="link" bindtap="edit">编辑名单</text>
+      <text wx:else class="muted">签到期间不可修改</text>
+    </view>
+    <view class="person row" wx:for="{{course.roster}}" wx:key="number"><text>{{item.name}}</text><text class="muted">{{item.number}}</text></view>
+  </block>
+  <view class="note" wx:elif="{{busy}}">正在加载…</view>
+  <view class="link" wx:if="{{!editing && error}}" bindtap="load">重新加载班级</view>
+</view>

@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app import create_app
+from mobile import create_mobile_app, PREFIX, LOCAL_HOST
 from core import database, store
 
 
@@ -35,6 +36,17 @@ def check(target):
         assert list(store.features(db,cid))[0]["feature"] == b"binary-test"
     rid = post(b,"/api/rounds",course=cid,minutes=1)["id"]
     path = f"/api/rounds/{rid}"
+    api = create_mobile_app(target, lambda: now[0]).test_client()
+    base = "http://" + LOCAL_HOST
+    auth = api.post(PREFIX + "/login", base_url=base, json={"username": "小陈", "password": "Test-Only-123"})
+    bearer = {"Authorization": "Bearer " + auth.json["token"]}
+    assert api.get(PREFIX + "/dashboard", base_url=base, headers=bearer).json["active"][0]["id"] == rid
+    assert api.get(PREFIX + f"/classes/{cid}", base_url=base, headers=bearer).json["roster"][0]["enrolled"]
+    assert api.post(PREFIX + f"/rounds/{rid}/mark", base_url=base, headers=bearer,
+                    json={"number": "002", "method": "leave"}).json["present"] == 1
+    assert b.get(path,base_url=origin).json["present"] == 1
+    assert api.post(PREFIX + "/logout", base_url=base, headers=bearer, json={}).status_code == 200
+    assert api.get(PREFIX + "/dashboard", base_url=base, headers=bearer).status_code == 401
     post(a,path+"/end",404)
     post(b,path+"/mark",method="manual",number="001")
     now[0] += 65

@@ -1,0 +1,84 @@
+.heading {
+  font-size: 34rpx;
+  font-weight: 600;
+  margin-bottom: 24rpx;
+}
+.badge {
+  font-size: 25rpx;
+  color: #47605c;
+  background: #e2ebe8;
+  padding: 6rpx 22rpx;
+  border-radius: 40rpx;
+}
+.running {
+  background: #cef6de;
+  color: #07604e;
+}
+.paused, .denied, .error {
+  color: #89420e;
+  background: #ffebd3;
+}
+.preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 46vh;
+  max-height: 780rpx;
+  background: linear-gradient(125deg, #0a3736, #116953);
+  color: #e0f8ed;
+  overflow: hidden;
+  border-radius: 32rpx;
+}
+.illustration {
+  width: 300rpx;
+  height: 210rpx;
+}
+.caption {
+  margin-top: 22rpx;
+}
+.camera {
+  width: 100%;
+  height: 100%;
+}
+.stats {
+  margin-top: 24rpx;
+  padding: 24rpx 0;
+  font-size: 24rpx;
+  color: #546c68;
+  text-align: center;
+}
+.stat {
+  flex: 1;
+}
+.stat + .stat {
+  border-left: 1px solid #e2ebe8;
+}
+.value {
+  font-size: 32rpx;
+  color: #132e2b;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.message {
+  font-size: 26rpx;
+  color: #435f59;
+  margin: 24rpx 4rpx;
+}
+.warning {
+  color: #89420e;
+}
+.controls .action {
+  flex: 1;
+}
+.controls .secondary {
+  margin-left: 20rpx;
+}
+.settings {
+  margin-bottom: 20rpx;
+}
+.close {
+  background: transparent;
+  color: #334f4b;
+  margin-top: 10rpx;
+}

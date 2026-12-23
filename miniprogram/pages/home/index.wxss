@@ -1,0 +1,20 @@
+.hero {
+  padding: 40rpx 32rpx;
+  border-radius: 32rpx;
+  background: linear-gradient(125deg, #0a3736, #116953);
+  color: #d6f4e9;
+  font-size: 26rpx;
+}
+.title {
+  color: #fff;
+  font-size: 46rpx;
+  font-weight: 700;
+  margin-bottom: 6rpx;
+}
+.camera-icon {
+  width: 100rpx;
+  height: 100rpx;
+  background: #104e44;
+  border-radius: 24rpx;
+  margin-right: 24rpx;
+}

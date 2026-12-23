@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="224" viewBox="0 0 320 224">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#f0fff7"/>
+      <stop offset="1" stop-color="#8adcbf"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".35" cy=".25" r=".76">
+      <stop stop-color="#52b8b0"/>
+      <stop offset="1" stop-color="#062928"/>
+    </radialGradient>
+  </defs>
+  <circle cx="160" cy="112" r="109" fill="#57dcaf" opacity=".08"/>
+  <circle cx="160" cy="112" r="92" stroke="#8de7cb" stroke-opacity=".23" fill="none"/>
+  <path d="M36 65V42q0-10 10-10h25m178 0h25q10 0 10 10v23M36 159v23q0 10 10 10h25m178 0h25q10 0 10-10v-23" fill="none" stroke="#89f5c6" stroke-width="4" stroke-linecap="round"/>
+  <rect x="96" y="63" width="24" height="12" rx="4" fill="#5bcba8"/>
+  <path d="M98 73h29l9-16q3-5 10-5h28q7 0 10 5l9 16h29q18 0 18 18v61q0 18-18 18H98q-18 0-18-18V91q0-18 18-18" fill="url(#body)"/>
+  <circle cx="215" cy="92" r="5" fill="#137b68"/>
+  <circle cx="160" cy="118" r="44" fill="#2c8376"/>
+  <circle cx="160" cy="118" r="36" fill="#0e3938"/>
+  <circle cx="160" cy="118" r="28" fill="url(#glass)"/>
+  <circle cx="150" cy="107" r="7" fill="#ecffff" opacity=".8"/>
+</svg>

@@ -1,0 +1,123 @@
+page {
+  background: #f4f7f6;
+  color: #132e2b;
+  font-size: 28rpx;
+  line-height: 1.55;
+}
+.screen {
+  max-width: 540px;
+  margin: 0 auto;
+  padding: 32rpx 36rpx 52rpx;
+  padding-bottom: calc(52rpx + env(safe-area-inset-bottom));
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.panel {
+  background: #fff;
+  border: 1px solid #e2ebe8;
+  border-radius: 32rpx;
+}
+.muted {
+  color: #546c68;
+  font-size: 26rpx;
+}
+.action {
+  display: block;
+  width: 100% !important;
+  box-sizing: border-box;
+  background: #087663;
+  color: #fff;
+  text-align: center;
+  font-weight: 600;
+  font-size: 31rpx;
+  line-height: 1.5;
+  padding: 24rpx 12rpx;
+  border-radius: 22rpx;
+  margin: 0;
+}
+.action::after {
+  border: none;
+}
+.secondary {
+  color: #086454;
+  background: #deeee9;
+}
+.pressed {
+  opacity: .75;
+}
+.note {
+  margin-top: 28rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #546c68;
+}
+.box {
+  margin: 24rpx 0;
+  padding: 30rpx;
+  overflow-wrap: anywhere;
+}
+.heading, .section {
+  font-weight: 600;
+  font-size: 33rpx;
+  margin: 4rpx 0 10rpx;
+  word-break: break-all;
+}
+.section {
+  margin-top: 36rpx;
+}
+.link {
+  flex: none;
+  color: #087663;
+  font-weight: 600;
+  padding: 14rpx 0 14rpx 10rpx;
+}
+.input {
+  display: block;
+  margin: 24rpx 0;
+  border-radius: 18rpx;
+  background: #fff;
+  border: 1px solid #cfdfd9;
+  padding: 20rpx;
+  height: 48rpx;
+  font-size: 29rpx;
+}
+.tabs {
+  display: flex;
+  padding: 8rpx;
+  border-radius: 22rpx;
+  background: #e2ede9;
+  margin: 24rpx 0;
+}
+.tab {
+  flex: 1;
+  padding: 14rpx 0;
+  text-align: center;
+  color: #42615c;
+}
+.selected {
+  background: #fff;
+  color: #086454;
+  font-weight: 600;
+  border-radius: 16rpx;
+}
+.empty {
+  text-align: center;
+  margin: 42rpx 0;
+  color: #546c68;
+}
+.warning {
+  color: #963b14;
+  margin: 24rpx 0;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.person {
+  padding: 20rpx 0;
+  border-top: 1px solid #e2ebe8;
+  word-break: break-all;
+}

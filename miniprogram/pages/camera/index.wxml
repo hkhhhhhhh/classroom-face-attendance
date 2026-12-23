@@ -1,0 +1,33 @@
+<view class="screen">
+  <view class="row heading">
+    <text>{{position === 'front' ? '前置镜头' : '后置镜头'}}</text>
+    <view class="badge {{phase}}">{{status}}</view>
+  </view>
+  <view class="preview">
+    <camera wx:if="{{mounted}}" class="camera" device-position="{{position}}" flash="off"
+      frame-size="medium" data-id="{{cameraId}}" bindinitdone="cameraReady"
+      bindstop="cameraStopped" binderror="cameraError" />
+    <block wx:else>
+      <image class="illustration" src="/assets/camera.svg" mode="aspectFit" aria-hidden="true" />
+      <view class="caption">{{phase === 'authorizing' ? '等待相机授权' : '摄像头未开启'}}</view>
+    </block>
+  </view>
+  <view class="panel row stats">
+    <view class="stat"><view class="value">{{count}}</view>取帧次数</view>
+    <view class="stat"><view class="value">{{duration}}</view>取帧时长</view>
+    <view class="stat"><view class="value">{{resolution}}</view>帧分辨率</view>
+  </view>
+  <view class="message {{phase === 'error' || phase === 'denied' ? 'warning' : ''}}" aria-live="polite">{{message}}</view>
+  <block wx:if="{{phase === 'idle' || phase === 'denied' || phase === 'error'}}">
+    <button wx:if="{{phase === 'denied'}}" class="action secondary settings" open-type="openSetting" bindopensetting="settingsChanged">打开权限设置</button>
+    <button class="action" bindtap="openCamera" hover-class="pressed">{{phase === 'idle' ? '开启摄像头' : '重新尝试'}}</button>
+  </block>
+  <block wx:else>
+    <view class="row controls" wx:if="{{phase === 'running' || phase === 'paused'}}">
+      <button class="action" bindtap="togglePause" hover-class="pressed">{{phase === 'paused' ? '继续取帧' : '暂停取帧'}}</button>
+      <button class="action secondary" bindtap="switchCamera" hover-class="pressed">切换到{{position === 'front' ? '后置' : '前置'}}</button>
+    </view>
+    <button class="action close" bindtap="closeCamera" hover-class="pressed">{{phase === 'authorizing' ? '取消开启' : '关闭摄像头'}}</button>
+  </block>
+  <view class="note">画面仅用于本机测试，不保存、不上传。</view>
+</view>

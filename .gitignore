@@ -1,4 +1,4 @@
-# Only the teacher web application and its distribution files belong in Git.
+# Only application files, tests, usage guides and licenses are public.
 /*
 !/.gitignore
 !/.gitattributes
@@ -6,6 +6,7 @@
 !/LICENSE
 !/THIRD-PARTY.md
 !/Start-Web.cmd
+!/Start-Mobile-Test.cmd
 !/requirements.lock
 !/models/
 /models/*
@@ -18,11 +19,38 @@
 /web/*
 !/web/.gitignore
 !/web/app.py
+!/web/mobile.py
 !/web/使用与测试.md
 !/web/core/
 !/web/static/
 !/web/templates/
 !/web/tests/
+!/miniprogram/
+/miniprogram/*
+# Weixin DevTools writes the user's AppID to project.config.json on import.
+!/miniprogram.config.example.json
+!/miniprogram/app.js
+!/miniprogram/app.json
+!/miniprogram/app.wxss
+!/miniprogram/api.js
+!/miniprogram/pages/
+/miniprogram/pages/*
+!/miniprogram/pages/home/
+!/miniprogram/pages/camera/
+!/miniprogram/pages/course/
+!/miniprogram/pages/round/
+/miniprogram/pages/*/*
+!/miniprogram/pages/*/index.js
+!/miniprogram/pages/*/index.json
+!/miniprogram/pages/*/index.wxml
+!/miniprogram/pages/*/index.wxss
+!/miniprogram/assets/
+/miniprogram/assets/*
+!/miniprogram/assets/camera.svg
+!/tests/
+/tests/*
+!/tests/miniprogram-camera.test.cjs
+!/tests/miniprogram-business.test.cjs
 **/__pycache__/
 *.py[cod]
 *.sqlite*

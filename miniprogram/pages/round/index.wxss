@@ -1,0 +1,17 @@
+.rate {
+  font-weight: 700;
+  color: #087663;
+  font-size: 36rpx;
+}
+.summary {
+  margin: 18rpx 0;
+}
+.absent {
+  color: #963b14;
+}
+.leave {
+  color: #466799;
+}
+.person {
+  margin-top: 10rpx;
+}

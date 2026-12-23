@@ -1,0 +1,9 @@
+.roster {
+  width: 100%;
+  box-sizing: border-box;
+  height: 420rpx;
+  line-height: 1.7;
+}
+.timer {
+  margin-bottom: 24rpx;
+}

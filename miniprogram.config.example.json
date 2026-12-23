@@ -1,0 +1,11 @@
+{
+  "projectname": "attendance-camera",
+  "compileType": "miniprogram",
+  "appid": "",
+  "miniprogramRoot": "./",
+  "setting": {
+    "es6": true,
+    "minified": true,
+    "urlCheck": true
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/camera/index",
+    "pages/course/index",
+    "pages/round/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "签到助手",
+    "navigationBarTextStyle": "black",
+    "navigationBarBackgroundColor": "#f4f7f6",
+    "backgroundColor": "#f4f7f6"
+  },
+  "style": "v2"
+}
