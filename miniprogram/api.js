@@ -23,7 +23,9 @@ function createClient(wx, platform, httpsOrigin) {
             wx.reLaunch({ url: '/pages/home/index?expired=1' })
           }
           if (statusCode !== 200 || !data || typeof data !== 'object') {
-            reject(new Error(data && data.error || '服务暂不可用，请稍后重试。'))
+            const error = new Error(data && data.error || '服务暂不可用，请稍后重试。')
+            error.status = statusCode
+            reject(error)
           } else resolve(data)
         },
         fail(error) {

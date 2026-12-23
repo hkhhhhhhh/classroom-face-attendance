@@ -1,0 +1,37 @@
+<view class="screen">
+  <view class="row">
+    <view class="grow">
+      <view class="heading">{{title}}</view>
+      <view class="muted">{{subtitle}}</view>
+    </view>
+    <text class="chip soft" wx:if="{{ready && !mounted && !starting}}" bindtap="switchCamera">{{position === 'front' ? '前置' : '后置'}} · 切换</text>
+  </view>
+  <view class="finder">
+    <camera wx:if="{{mounted}}" class="lens" device-position="{{position}}" flash="off" frame-size="medium"
+      data-id="{{cameraId}}" bindinitdone="cameraReady" binderror="interrupted" bindstop="interrupted" />
+    <block wx:else>
+      <image class="symbol" mode="aspectFit" src="/assets/camera.svg" />
+      <view>{{starting ? '正在准备…' : '摄像头已关闭'}}</view>
+    </block>
+  </view>
+  <view class="feedback {{tone}}" aria-live="polite">
+    <view class="result" wx:if="{{result}}">{{result}}</view>
+    <view>{{message}}</view>
+  </view>
+  <block wx:if="{{ready}}">
+    <block wx:if="{{!mounted && !starting}}">
+      <checkbox-group bindchange="consentChanged" class="agree">
+        <label><checkbox color="#087663" checked="{{consent}}" value="yes" />我已获得入镜人员授权</label>
+      </checkbox-group>
+      <button class="action" bindtap="start" disabled="{{!consent}}">{{enroll ? '开启摄像头' : '开启连续识别'}}</button>
+      <button wx:if="{{denied}}" class="action secondary" open-type="openSetting">检查相机权限</button>
+      <view class="muted privacy">画面仅发送到本机联调服务，不保存照片。录入的特征由 Windows 加密保存。未启用活体检测，请现场核对本人。</view>
+    </block>
+    <block wx:else>
+      <button wx:if="{{enroll}}" class="action" bindtap="capture" disabled="{{!streaming || saving}}" loading="{{saving}}">{{replace ? '确认重新录入' : '拍摄并录入'}}</button>
+      <button class="action secondary" bindtap="closeCamera" disabled="{{saving}}">关闭摄像头</button>
+      <view wx:if="{{!enroll}}" class="note">关闭摄像头后，本场签到仍继续。</view>
+    </block>
+  </block>
+  <button wx:if="{{!mounted && !starting}}" class="back" bindtap="back">{{enroll ? '返回班级名单' : '返回签到详情'}}</button>
+</view>

@@ -20,6 +20,7 @@
         <view class="row timer">定时结束<switch color="#087663" checked="{{timed}}" bindchange="toggleTimer" /></view>
         <input wx:if="{{timed}}" class="input" bindinput="timeInput" maxlength="3" type="number" placeholder="签到时长，1 至 720 分钟" />
         <button class="action" bindtap="start" disabled="{{busy}}">发起签到</button>
+        <view wx:if="{{!enrolled}}" class="note">需要刷脸签到？请在开场前从下方名单录入人脸。</view>
       </view>
     </view>
     <view class="row">
@@ -27,7 +28,17 @@
       <text wx:if="{{!course.active && !busy}}" class="link" bindtap="edit">编辑名单</text>
       <text wx:else class="muted">签到期间不可修改</text>
     </view>
-    <view class="person row" wx:for="{{course.roster}}" wx:key="number"><text>{{item.name}}</text><text class="muted">{{item.number}}</text></view>
+    <view class="row">
+      <text class="muted">已录入人脸 {{enrolled}} / {{course.roster.length}}</text>
+      <text class="link" bindtap="toggleMissing">{{missing ? '显示全部' : '只看未录入'}}</text>
+    </view>
+    <input class="input" placeholder="搜索学号或姓名" value="{{query}}" bindinput="filter" />
+    <view class="empty" wx:if="{{!students.length}}">{{missing && !query ? '全班已录入' : '没有匹配的学生'}}</view>
+    <view class="person row" wx:for="{{students}}" wx:key="number">
+      <view class="grow">{{item.name}}<view class="muted">{{item.number}}</view></view>
+      <text wx:if="{{course.active || busy}}" class="muted">{{item.enrolled ? '已录入' : '未录入'}}</text>
+      <text wx:else class="chip {{item.enrolled ? 'soft' : ''}}" bindtap="manageFace" data-index="{{index}}">{{item.enrolled ? '已录入 · 管理' : '录入人脸'}} ›</text>
+    </view>
   </block>
   <view class="note" wx:elif="{{busy}}">正在加载…</view>
   <view class="link" wx:if="{{!editing && error}}" bindtap="load">重新加载班级</view>

@@ -1,5 +1,6 @@
 Page({
-  data: { course: null, editing: false, busy: false, original: '', error: '', timed: false },
+  data: { course: null, editing: false, busy: false, original: '', error: '', timed: false,
+    students: [], enrolled: 0, query: '', missing: false },
 
   onLoad(options) {
     this.fields = {}
@@ -17,11 +18,59 @@ Page({
     try {
       const course = await getApp().api.request('/classes/' + this.id)
       const original = course.roster.map(r => r.number + ' ' + r.name).join('\n')
-      this.setData({ course, original, editing: false })
+      this.setData({ course, original, editing: false,
+        enrolled: course.roster.filter(r => r.enrolled).length })
+      this.filter()
     } catch (error) {
       this.setData({ error: error.message, course: null })
     } finally {
       this.setData({ busy: false })
+    }
+  },
+
+  filter(event) {
+    const query = event ? event.detail.value : this.data.query
+    const keyword = query.trim().toLowerCase()
+    const students = this.data.course.roster.filter(r => (!this.data.missing || !r.enrolled) &&
+      (r.name.toLowerCase().includes(keyword) || r.number.toLowerCase().includes(keyword)))
+    this.setData({ query, students })
+  },
+
+  toggleMissing() {
+    this.setData({ missing: !this.data.missing })
+    this.filter()
+  },
+
+  manageFace(event) {
+    if (this.data.busy || this.data.course.active) return
+    const student = this.data.students[event.currentTarget.dataset.index]
+    const open = () => wx.navigateTo({
+      url: '/pages/face/index?course=' + this.id + '&number=' + encodeURIComponent(student.number)
+    })
+    if (!student.enrolled) return open()
+    wx.showActionSheet({
+      alertText: student.name + ' · ' + student.number, itemList: ['重新录入', '移除人脸模板'],
+      success: ({ tapIndex }) => {
+        if (tapIndex === 0) return open()
+        if (tapIndex === 1) wx.showModal({
+          title: '移除人脸模板？', confirmText: '移除', confirmColor: '#a03d24',
+          content: student.name + '（' + student.number + '）移除后仍可手动签到，历史记录不变。',
+          success: result => { if (result.confirm) this.removeFace(student) }
+        })
+      }
+    })
+  },
+
+  async removeFace({ name, number }) {
+    if (this.data.busy) return
+    this.setData({ busy: true })
+    try {
+      await getApp().api.request('/classes/' + this.id + '/face', { name, number, remove: true })
+      await this.load()
+      wx.showToast({ title: '模板已移除' })
+    } catch (error) {
+      this.setData({ busy: false, error: error.message })
+      wx.showToast({ title: error.message, icon: 'none' })
     }
   },
 

@@ -2,7 +2,7 @@ const labels = { manual: '手动签到', leave: '请假代签', absent: '未签�
 
 Page({
   data: {
-    round: null, records: [], scopes: ['全部', '已签', '未签'], scope: 0, query: '',
+    round: null, records: [], scopes: ['全部', '已签', '未签', '刷脸', '请假'], scope: 0, query: '',
     busy: false, error: '', remaining: '', percent: 0, leave: 0
   },
 
@@ -49,7 +49,8 @@ Page({
     clearInterval(this.timer)
     const leave = round.records.filter(r => r.method === 'leave').length
     const percent = Math.round(round.present * 100 / round.total)
-    this.setData({ round, leave, percent, error: '', remaining: round.stop || '手动结束' })
+    const faces = round.records.filter(r => r.method === 'face').length
+    this.setData({ round, faces, leave, percent, error: '', remaining: round.stop || '手动结束' })
     this.filter()
     if (!this.visible || round.ended != null) return
     const start = Date.now()
@@ -83,6 +84,7 @@ Page({
     const records = round.records.filter(row => {
       const absent = row.method === 'absent'
       if (scope === 1 && absent || scope === 2 && !absent) return false
+      if (scope === 3 && row.method !== 'face' || scope === 4 && row.method !== 'leave') return false
       return row.name.toLowerCase().includes(q) || row.number.toLowerCase().includes(q)
     }).map(row => {
       const d = new Date(row.marked * 1000)

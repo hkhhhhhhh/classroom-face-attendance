@@ -3,7 +3,8 @@
     "pages/home/index",
     "pages/camera/index",
     "pages/course/index",
-    "pages/round/index"
+    "pages/round/index",
+    "pages/face/index"
   ],
   "window": {
     "navigationBarTitleText": "签到助手",

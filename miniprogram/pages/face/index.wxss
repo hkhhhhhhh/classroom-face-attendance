@@ -1,0 +1,30 @@
+.finder {
+  height: 36vh;
+  max-height: 650rpx;
+  margin: 24rpx 0;
+  border-radius: 32rpx;
+  background: linear-gradient(145deg, #092b2a, #105949);
+  color: #cbede2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.lens { width: 100%; height: 100%; }
+.symbol { width: 180rpx; height: 150rpx; margin-bottom: 24rpx; }
+.feedback {
+  text-align: center;
+  word-break: break-all;
+  padding: 22rpx;
+  border-radius: 24rpx;
+  background: #e1edea;
+  color: #244f49;
+}
+.result { font-size: 38rpx; font-weight: 700; }
+.ok { color: #065441; background: #ccf5e3; }
+.hint { color: #8b3d1b; background: #fff0e3; }
+.agree { display: block; padding: 26rpx 0 6rpx; }
+.action, .privacy { margin-top: 20rpx; }
+.back { margin-top: 18rpx; font-size: 28rpx; background: transparent; color: #086454; }
+.back::after { border: none; }

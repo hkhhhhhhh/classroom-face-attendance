@@ -6,9 +6,13 @@
     <view class="panel box">
       <view class="row"><text class="heading">已签 {{round.present}} / {{round.total}}</text><text class="rate">{{percent}}%</text></view>
       <progress percent="{{percent}}" activeColor="#087663" backgroundColor="#e5efeb" border-radius="6" stroke-width="8" />
-      <view class="muted summary">未签 {{round.absent}} 人 · 已签含请假代签 {{leave}} 人</view>
-      <button wx:if="{{!round.ended}}" class="action secondary" bindtap="end" disabled="{{busy}}">结束本场签到</button>
+      <view class="row summary muted"><text>刷脸 {{faces}}</text><text>手动 {{round.present - leave - faces}}</text><text>请假代签 {{leave}}</text><text>未签 {{round.absent}}</text></view>
+      <block wx:if="{{!round.ended}}">
+        <navigator wx:if="{{round.canScan}}" class="action" url="/pages/face/index?round={{round.id}}">连续刷脸签到</navigator>
+        <view wx:else class="muted">本班暂无人脸模板。可先手动签到，结束后到班级名单录入。</view>
+      </block>
     </view>
+    <view class="row" wx:if="{{!round.ended}}"><text class="muted">请假代签计入已签</text><button class="finish" bindtap="end" disabled="{{busy}}">结束本场签到</button></view>
     <input class="input" placeholder="搜索学号或姓名" value="{{query}}" bindinput="search" />
     <view class="tabs">
       <view wx:for="{{scopes}}" wx:key="*this" class="tab {{scope === index ? 'selected' : ''}}" bindtap="selectScope" data-scope="{{index}}">{{item}}</view>

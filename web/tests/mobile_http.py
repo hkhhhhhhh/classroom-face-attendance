@@ -10,7 +10,7 @@ from mobile import dev_servers
 
 
 if __name__ == "__main__":
-    with dev_servers():
+    with dev_servers(18765, 18766):
         result = subprocess.run(["node", "--test", "tests/miniprogram-business.test.cjs"],
                                 cwd=WEB.parent, timeout=35,
                                 env={**os.environ, "ATTENDANCE_TEST_LOCAL": "1"})

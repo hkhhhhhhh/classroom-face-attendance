@@ -39,6 +39,7 @@
 !/miniprogram/pages/camera/
 !/miniprogram/pages/course/
 !/miniprogram/pages/round/
+!/miniprogram/pages/face/
 /miniprogram/pages/*/*
 !/miniprogram/pages/*/index.js
 !/miniprogram/pages/*/index.json
@@ -51,6 +52,7 @@
 /tests/*
 !/tests/miniprogram-camera.test.cjs
 !/tests/miniprogram-business.test.cjs
+!/tests/miniprogram-face.test.cjs
 **/__pycache__/
 *.py[cod]
 *.sqlite*

@@ -2,7 +2,7 @@ Page({
   data: {
     username: '', enabled: false, local: false, register: false, busy: false, error: '', connection: '检查连接',
     tabs: ['首页', '班级', '报表'], tab: 0, dashboard: null, classes: [], rounds: [],
-    query: '', date: '', results: []
+    query: '', date: '', results: [], classQuery: '', visibleClasses: []
   },
 
   onLoad(options) {
@@ -70,8 +70,16 @@ Page({
 
   switchTab(event) {
     if (this.data.busy) return
-    this.setData({ tab: Number(event.currentTarget.dataset.tab), query: '', date: '' })
+    this.setData({ tab: Number(event.currentTarget.dataset.tab), query: '', date: '', classQuery: '' })
     this.refresh()
+  },
+
+  findClass(event) {
+    const classQuery = event ? event.detail.value : this.data.classQuery
+    const keyword = classQuery.trim().toLowerCase()
+    const visibleClasses = this.data.classes.filter(c =>
+      (c.subject + ' ' + c.title).toLowerCase().includes(keyword))
+    this.setData({ classQuery, visibleClasses })
   },
 
   async refresh() {
@@ -84,7 +92,10 @@ Page({
       const data = await api.request(['/dashboard', '/classes', '/rounds'][tab])
       if (this.version !== version) return
       if (tab === 0) this.setData({ dashboard: data })
-      if (tab === 1) this.setData({ classes: data.classes })
+      if (tab === 1) {
+        this.setData({ classes: data.classes })
+        this.findClass()
+      }
       if (tab === 2) {
         this.setData({ rounds: data.rounds.map(row => ({
           ...row, stamp: this.stamp(row.started), percent: Math.round(row.present * 100 / row.total)

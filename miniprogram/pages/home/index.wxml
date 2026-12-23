@@ -2,7 +2,7 @@
   <block wx:if="{{!username}}">
     <view class="hero">
       <view class="title">签到助手</view>
-      <view>管理班级 · 记录出勤 · 查看报表</view>
+      <view>班级管理 · 刷脸签到 · 考勤报表</view>
     </view>
     <view class="panel box" wx:if="{{enabled}}">
       <view class="row">
@@ -17,7 +17,7 @@
       <view>
         <input class="input" bindinput="accountInput" data-field="username" maxlength="32" placeholder="用户名 · 2 至 32 位" />
         <input class="input" bindinput="accountInput" data-field="password" maxlength="128" password="{{true}}" type="text" placeholder="密码 · 8 至 128 位" />
-        <input wx:if="{{register}}" class="input" bindinput="accountInput" data-field="confirm" maxlength="128" password="{{true}}" type="text" placeholder="再次输入密码" />
+        <input wx:if="{{register}}" class="input" bindinput="accountInput" bindconfirm="submitAccount" data-field="confirm" maxlength="128" password="{{true}}" type="text" placeholder="再次输入密码" />
         <view class="warning" wx:if="{{error}}">{{error}}</view>
         <button bindtap="submitAccount" class="action" disabled="{{busy}}" loading="{{busy}}">{{register ? '注册并登录' : '登录'}}</button>
       </view>
@@ -43,10 +43,11 @@
         <view><view class="title">{{dashboard.present}}</view>今日已签人次</view>
         <view><view class="title">{{dashboard.classes}}</view>课程班级</view>
       </view>
-      <view class="section">进行中的签到</view>
+      <view class="section">进行中的签到 · {{dashboard.active.length}}</view>
       <navigator wx:for="{{dashboard.active}}" wx:key="id" class="panel box" url="/pages/round/index?id={{item.id}}">
         <view class="heading">{{item.subject}} · {{item.title}}</view>
         <view class="row"><text>已签 {{item.present}} / {{item.total}} 人</text><text class="link">继续签到 ›</text></view>
+        <progress percent="{{item.present * 100 / item.total}}" activeColor="#087663" backgroundColor="#e5efeb" border-radius="6" stroke-width="6" />
       </navigator>
       <view class="empty" wx:if="{{!dashboard.active.length}}">{{dashboard.classes ? '暂无进行中的场次' : '先创建班级并添加学生，再发起签到。'}}</view>
       <button wx:if="{{dashboard.classes}}" class="action" data-tab="1" bindtap="switchTab">选择班级发起签到</button>
@@ -54,7 +55,9 @@
     </block>
     <block wx:elif="{{tab === 1}}">
       <navigator class="action" url="/pages/course/index">＋ 新建班级</navigator>
-      <navigator wx:for="{{classes}}" wx:key="id" class="panel box" url="/pages/course/index?id={{item.id}}">
+      <input wx:if="{{classes.length}}" class="input" placeholder="搜索课程或班级" bindinput="findClass" value="{{classQuery}}" />
+      <view wx:if="{{!visibleClasses.length}}" class="empty">{{classes.length ? '没有匹配的班级' : '创建班级后，即可添加学生并录入人脸。'}}</view>
+      <navigator wx:for="{{visibleClasses}}" wx:key="id" class="panel box" url="/pages/course/index?id={{item.id}}">
         <view class="heading">{{item.subject}} · {{item.title}}</view>
         <view class="row"><text class="muted">名单 {{item.size}} 人</text><text class="link">{{item.active ? '正在签到' : '管理与签到'}} ›</text></view>
       </navigator>
@@ -74,10 +77,10 @@
       </navigator>
     </block>
   </block>
-  <navigator url="/pages/camera/index" class="panel box row" hover-class="pressed">
+  <navigator wx:if="{{!username || tab === 0}}" url="/pages/camera/index" class="panel box row" hover-class="pressed">
     <image src="/assets/camera.svg" class="camera-icon" mode="aspectFit" aria-hidden="true" />
     <view class="grow"><view class="heading">摄像头测试</view><view class="muted">对准带字物品，检查镜头和取帧</view></view>
     <text class="link">›</text>
   </navigator>
-  <view class="note">测试画面仅在本机预览，不保存、不上传。</view>
+  <view wx:if="{{!username || tab === 0}}" class="note">测试画面仅在本机预览，不保存、不上传。</view>
 </view>

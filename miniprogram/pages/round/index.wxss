@@ -15,3 +15,12 @@
 .person {
   margin-top: 10rpx;
 }
+.finish {
+  margin: 0;
+  font-weight: 500;
+  color: #943b22;
+  background: #fff;
+  padding: 12rpx 20rpx;
+  font-size: 27rpx;
+  line-height: 1.7;
+}

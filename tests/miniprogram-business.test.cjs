@@ -121,13 +121,54 @@ test('报表区分请假代签与未签到，筛选后保留前导零', () => {
   assert.equal(page.data.records[0].number, '002')
 })
 
-// Opt in only against the disposable web/mobile.py --dev pair.
+test('班级搜索和未录入筛选后按正确学号进入录入页，开场锁定操作', async () => {
+  const roster = [{ number: '001', name: '甲', enrolled: 1 }, { number: '002', name: '乙', enrolled: 0 }]
+  const api = { request: async () => ({ roster, active: null }) }
+  const home = makePage('home', api)
+  home.data.classes = [{ title: '一班', subject: '语文' }, { title: '二班', subject: '数学' }]
+  home.findClass({ detail: { value: ' 数学 ' } })
+  assert.equal(home.data.visibleClasses[0].title, '二班')
+  const routes = []
+  const course = makePage('course', api, { navigateTo: r => routes.push(r.url) })
+  course.onLoad({ id: '4' })
+  await course.load()
+  assert.equal(course.data.enrolled, 1)
+  course.toggleMissing()
+  assert.equal(course.data.students.length, 1)
+  const tap = { currentTarget: { dataset: { index: 0 } } }
+  course.manageFace(tap)
+  assert.equal(routes[0], '/pages/face/index?course=4&number=002')
+  course.data.course.active = 10
+  course.manageFace(tap)
+  assert.equal(routes.length, 1)
+  course.filter({ detail: { value: '甲' } })
+  assert.equal(course.data.students.length, 0)
+})
+
+test('场次按刷脸、请假筛选，人数与总进度一致', () => {
+  const round = makePage('round', {})
+  round.display({ total: 3, present: 2, ended: 1, records: [
+    { name: '甲', number: '001', method: 'face' },
+    { name: '乙', number: '002', method: 'leave' },
+    { name: '丙', number: '003', method: 'absent' }
+  ] })
+  assert.equal(round.data.percent, 67)
+  assert.equal(round.data.faces, 1)
+  assert.equal(round.data.leave, 1)
+  for (const [scope, method] of [[3, 'face'], [4, 'leave']]) {
+    round.selectScope({ currentTarget: { dataset: { scope } } })
+    assert.equal(round.data.records.length, 1)
+    assert.equal(round.data.records[0].method, method)
+  }
+})
+
+// Opt in only against the disposable web/tests/mobile_http.py pair.
 test('本机 HTTP 联调：页面注册、建班、签到、报表、网页读取和退出', {
   skip: process.env.ATTENDANCE_TEST_LOCAL !== '1'
 }, async t => {
   const wx = {
     request(req) {
-      fetch(req.url, { method: req.method, headers: req.header, body: JSON.stringify(req.data), redirect: 'error' })
+      fetch(req.url.replace(':8765/', ':18765/'), { method: req.method, headers: req.header, body: JSON.stringify(req.data), redirect: 'error' })
         .then(async response => req.success({ statusCode: response.status, data: await response.json() }))
         .catch(req.fail)
     },
@@ -171,7 +212,7 @@ test('本机 HTTP 联调：页面注册、建班、签到、报表、网页读�
   home.setData({ tab: 2 })
   await home.refresh()
   assert.equal(home.data.results[0].percent, 50)
-  const origin = 'http://127.0.0.1:8766'
+  const origin = 'http://127.0.0.1:18766'
   const browser = await fetch(origin + '/api/login', {
     method: 'POST', headers: { Origin: origin, 'content-type': 'application/json' },
     body: JSON.stringify({ username, password })

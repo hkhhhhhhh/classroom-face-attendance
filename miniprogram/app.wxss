@@ -16,6 +16,7 @@ page {
   justify-content: space-between;
 }
 .panel {
+  box-shadow: 0 6rpx 22rpx rgba(19, 46, 43, .04);
   background: #fff;
   border: 1px solid #e2ebe8;
   border-radius: 32rpx;
@@ -109,6 +110,9 @@ page {
   color: #546c68;
 }
 .warning {
+  border-radius: 16rpx;
+  padding: 16rpx 20rpx;
+  background: #fff2e7;
   color: #963b14;
   margin: 24rpx 0;
 }
@@ -120,4 +124,17 @@ page {
   padding: 20rpx 0;
   border-top: 1px solid #e2ebe8;
   word-break: break-all;
+}
+.chip {
+  flex: none;
+  border-radius: 18rpx;
+  background: #deeee9;
+  color: #086454;
+  padding: 18rpx 22rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+.soft {
+  color: #486761;
+  background: #e8efee;
 }
