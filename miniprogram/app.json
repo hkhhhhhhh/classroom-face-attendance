@@ -4,7 +4,8 @@
     "pages/camera/index",
     "pages/course/index",
     "pages/round/index",
-    "pages/face/index"
+    "pages/face/index",
+    "pages/summary/index"
   ],
   "window": {
     "navigationBarTitleText": "签到助手",

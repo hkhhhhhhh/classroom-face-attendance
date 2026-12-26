@@ -30,6 +30,15 @@ fieldset{border:none}
 input[type=radio]{accent-color:var(--blue)}
 #tabs [aria-pressed=true]{color:white;background:var(--blue);border-color:var(--blue)}
 #search{max-width:220px}
+.roster-progress{background:var(--blue-dim);border-radius:14px;padding:18px}
+.roster-progress>div{flex:1;min-width:190px}
+.roster-progress progress{display:block;width:100%;margin-top:10px;height:10px;accent-color:var(--green)}
+#filterRoster,#summarySearch{max-width:265px}
+.report-body{margin-top:20px}
+#summaryStatus,#queueStatus{font-weight:600;line-height:1.75}
+#summaryPanel .table-wrap{max-height:55vh}
+#summaryPanel thead{position:sticky;top:0;background:var(--surface)}
+#xlsx{height:auto;max-width:100%}
 #rosterCourse,#historyCourse{width:auto;max-width:100%}
 .course-link{color:var(--txt)}
 #roll button+button{margin-left:6px}

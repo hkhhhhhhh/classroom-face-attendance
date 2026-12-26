@@ -22,7 +22,8 @@ Page({
   data: {
     title: '正在加载…', subtitle: '', ready: false, enroll: false, replace: false,
     cameraId: 0, position: 'front', mounted: false, starting: false, streaming: false,
-    saving: false, consent: false, denied: false, result: '', message: '正在核对资料…', tone: ''
+    saving: false, consent: false, denied: false, result: '', message: '正在核对资料…', tone: '',
+    batch: false, batchSaved: 0, batchIndex: 0, batchTotal: 0
   },
 
   async onLoad(options) {
@@ -35,6 +36,14 @@ Page({
       if (enroll) {
         this.path = '/classes/' + Number(options.course)
         const course = await api.request(this.path)
+        if (options.batch === '1') {
+          if (course.active) throw new Error('正在签到，请返回班级核对。')
+          this.queue = course.roster.filter(s => !s.enrolled).map(({ number, name }) => ({ number, name }))
+          if (!this.queue.length) throw new Error('全班已录入，请返回班级名单。')
+          this.setData({ batch: true, batchTotal: this.queue.length, subtitle: course.subject + ' · ' + course.title })
+          wx.setNavigationBarTitle({ title: '批量录入人脸' })
+          return this.nextPerson()
+        }
         const row = course.roster.find(s => s.number === options.number)
         if (!row || course.active) throw new Error('名单已变化或正在签到，请返回班级核对。')
         this.student = { name: row.name, number: row.number }
@@ -51,6 +60,16 @@ Page({
     } catch (err) {
       this.setData({ title: '暂时无法开启', message: err.message, tone: 'hint' })
     }
+  },
+
+  nextPerson() {
+    if (!this.queue || this.session || this.data.saving) return
+    const index = this.data.batchIndex
+    if (index >= this.queue.length) return this.back()
+    this.student = this.queue[index]
+    this.setData({ batchIndex: index + 1, title: this.student.name + ' · ' + this.student.number,
+      ready: true, denied: false, consent: false, result: '', tone: '',
+      message: '请核对姓名和学号，每次只让一人入镜。' })
   },
 
   consentChanged(event) {
@@ -133,10 +152,12 @@ Page({
     try {
       const image = jpeg(s, frame)
       const body = enroll ? { ...this.student, consent: true, image } : { scan: s.scan, seq: ++s.seq, image }
+      if (this.data.batch) body.missingOnly = true
       const response = await getApp().api.request(this.path + (enroll ? '/face' : '/match'), body)
       if (this.session !== s) return
       if (enroll) {
         this.finish('已保存加密模板，可返回名单。', 'ok')
+        if (this.data.batch) this.setData({ batchSaved: this.data.batchSaved + 1, message: '已保存，可继续下一人或返回名单。' })
         this.setData({ result: '录入成功', ready: false })
         return
       }

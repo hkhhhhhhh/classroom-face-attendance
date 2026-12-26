@@ -59,10 +59,11 @@
       <view wx:if="{{!visibleClasses.length}}" class="empty">{{classes.length ? '没有匹配的班级' : '创建班级后，即可添加学生并录入人脸。'}}</view>
       <navigator wx:for="{{visibleClasses}}" wx:key="id" class="panel box" url="/pages/course/index?id={{item.id}}">
         <view class="heading">{{item.subject}} · {{item.title}}</view>
-        <view class="row"><text class="muted">名单 {{item.size}} 人</text><text class="link">{{item.active ? '正在签到' : '管理与签到'}} ›</text></view>
+        <view class="row"><text class="muted">已录入人脸 {{item.enrolled}} / {{item.size}}</text><text class="link">{{item.active ? '正在签到' : '管理与签到'}} ›</text></view>
       </navigator>
     </block>
     <block wx:elif="{{tab === 2}}">
+      <navigator class="action secondary" url="/pages/summary/index">多场次汇总与个人考勤 ›</navigator>
       <input class="input" placeholder="搜索课程或班级" bindinput="filter" data-key="query" value="{{query}}" />
       <view class="row">
         <picker mode="date" bindchange="filter" data-key="date"><view class="link">{{date || '选择日期'}} ⌄</view></picker>

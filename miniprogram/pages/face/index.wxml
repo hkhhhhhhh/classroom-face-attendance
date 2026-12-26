@@ -1,4 +1,5 @@
 <view class="screen">
+  <view wx:if="{{batch}}" class="muted">第 {{batchIndex}} / {{batchTotal}} 人 · 本次已录入 {{batchSaved}} 人</view>
   <view class="row">
     <view class="grow">
       <view class="heading">{{title}}</view>
@@ -33,5 +34,6 @@
       <view wx:if="{{!enroll}}" class="note">关闭摄像头后，本场签到仍继续。</view>
     </block>
   </block>
+  <button wx:if="{{batch && !mounted && !starting && batchIndex < batchTotal}}" class="action secondary" bindtap="nextPerson">{{ready ? '跳过此人' : '下一人'}}</button>
   <button wx:if="{{!mounted && !starting}}" class="back" bindtap="back">{{enroll ? '返回班级名单' : '返回签到详情'}}</button>
 </view>

@@ -64,10 +64,22 @@ if($('rosterForm')){
     $('subject').disabled=$('title').disabled=edit;
     $('subject').parentElement.hidden=$('title').parentElement.hidden=edit;
     $('list').value=edit?original:'';
+    if($('xlsx')){
+      $('xlsx').value='';
+      $('importHint').textContent=$('importHint').dataset.initial;
+      $('copyHint').hidden=true;
+    }
     if(!edit) $('subject').value=$('title').value='';
     openDialog('editor');
   }
   $('create').onclick=()=>editRoster(false);
+  if($('duplicate'))$('duplicate').onclick=()=>{
+    editRoster(false);
+    $('subject').value=$('renameSubject').defaultValue;
+    $('list').value=original;
+    $('copyHint').hidden=false;
+    $('title').focus();
+  };
   if($('edit')) $('edit').onclick=()=>editRoster(true);
   if(!cid && new URLSearchParams(location.search).get('new')==='1')editRoster(false);
   $('rosterForm').onsubmit=e=>{
@@ -75,7 +87,7 @@ if($('rosterForm')){
     if(editing&&!confirm('用当前完整名单更新本班？移除或改名的学生将同时移除人脸模板，历史签到不受影响。'))return;
     run(async()=>{
       const result=await api('/api/classes',{course:editing?cid:null,subject:$('subject').value,
-        title:$('title').value,roster:$('list').value});
+        title:$('title').value,roster:$('list').value,...(editing?{previous:original.trimEnd()}:{})});
       location.assign('/students?course='+result.course);
     });
   };
@@ -139,6 +151,7 @@ if($('deleteRound')){
             return;
           }
           $('historyDay').onchange();
+          if($('summaryPanel')?.open)$('summaryRefresh').click();
           notify('第 '+id+' 场签到已删除');
         }finally{submit.disabled=false;}
       });
@@ -330,6 +343,7 @@ if($('camera')){
   if(typeof createCameraPicker==='function' && $('cameraSelect'))
     picker=createCameraPicker(dialog,reset,beginScan);
 
+  let queue=null;
   function camera(person){
     if(!picker || (!person && (!$('scanTime') || typeof startContinuousScan!=='function')))
       return notify('摄像头组件未加载。请重启 Start-Web.cmd，用新网址登录。','error');
@@ -337,10 +351,36 @@ if($('camera')){
     $('cameraTitle').textContent=target?'录入人脸 · '+target.name+' '+target.number:'连续刷脸签到';
     $('capture').textContent=target?'拍摄并保存模板':'暂停识别';
     if(!target && !state.deadline)$('scanTime').textContent='手动结束';
-    openDialog('camera');
+    if($('queueTools'))$('queueTools').hidden=!queue;
+    if(queue)$('queueStatus').textContent='第 '+(queue.index+1)+' / '+queue.people.length+' 人 · 本次已录入 '+queue.saved+' 人';
+    if(!dialog.open)openDialog('camera');
+    else dialog.querySelector('.error').textContent='';
     picker.prepare();
   }
-  dialog.onclose=()=>{if(!dialog.open)stopCamera();};
+  function advance(){
+    stopCamera();
+    if(++queue.index<queue.people.length)return camera(queue.people[queue.index]);
+    dialog.close();
+  }
+  if($('batch')){
+    $('batch').onclick=()=>{
+      if(waiting)return;
+      const people=Array.from(document.querySelectorAll('[data-ready="0"]'),b=>({
+        number:b.dataset.enroll,name:b.dataset.name,missingOnly:true
+      }));
+      if(!people.length)return;
+      queue={people,index:0,saved:0};
+      camera(people[0]);
+    };
+    $('skipPerson').onclick=()=>{if(queue&&!waiting)advance();};
+  }
+  dialog.onclose=()=>{
+    if(dialog.open)return;
+    stopCamera();
+    const saved=queue?.saved;
+    queue=null;
+    if(saved)location.reload();
+  };
   window.addEventListener('pagehide',stopCamera);
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden && dialog.open){
@@ -362,7 +402,12 @@ if($('camera')){
       return run(async()=>{
         const image=frame();
         if(!image)throw new Error('请等画面稳定后再拍摄。');
+        const batch=queue;
         await api('/api/classes/'+cid+'/face',{...target,image,consent:true});
+        if(batch && queue===batch && dialog.open){
+          batch.saved++;
+          return advance();
+        }
         stopCamera();
         location.reload();
       });

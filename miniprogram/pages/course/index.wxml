@@ -1,19 +1,29 @@
 <view class="screen">
   <view class="warning" wx:if="{{error}}">{{error}}</view>
-  <view wx:if="{{mode === 'create' || mode === 'edit'}}">
+  <view wx:if="{{mode === 'rename'}}">
+    <view class="heading">修改课程与班级名</view>
+    <view class="muted">仅更改所选班级。历史报表同步显示新名称，名单和考勤记录保留。</view>
+    <input data-field="subject" bindinput="fieldInput" value="{{course.subject}}" disabled="{{busy}}" class="input" maxlength="50" placeholder="课程名称" />
+    <input data-field="title" bindinput="fieldInput" value="{{course.title}}" disabled="{{busy}}" class="input" maxlength="50" placeholder="班级名称" />
+    <button class="action" disabled="{{busy}}" bindtap="rename">保存名称</button>
+    <view class="note" bindtap="cancel">取消</view>
+  </view>
+  <view wx:elif="{{mode === 'create' || mode === 'edit'}}">
     <view class="heading">{{mode === 'create' ? '新建班级' : course.subject + ' · ' + course.title}}</view>
     <block wx:if="{{mode === 'create'}}">
-      <input data-field="subject" bindinput="fieldInput" disabled="{{busy}}" class="input" maxlength="50" placeholder="课程名称" />
+      <input data-field="subject" bindinput="fieldInput" value="{{copySubject}}" disabled="{{busy}}" class="input" maxlength="50" placeholder="课程名称" />
       <input data-field="title" bindinput="fieldInput" disabled="{{busy}}" class="input" maxlength="50" placeholder="班级名称" />
     </block>
-    <view class="section">学生名单</view>
+    <view class="row"><text class="heading">学生名单</text><text class="link" bindtap="importExcel">导入 Excel</text></view>
+    <view class="muted">.xlsx 首张表 A 列学号、B 列姓名，最多 350 KB。学号建议设为文本。</view>
     <view class="muted">每行填写学号和姓名，以空格或逗号分隔，最多 1000 人。请使用虚构名单。</view>
-    <textarea class="input roster" data-field="roster" bindinput="fieldInput" disabled="{{busy}}" maxlength="-1" value="{{original}}" placeholder="001 学生甲" />
+    <view wx:if="{{importHint}}" class="muted">{{importHint}}</view>
+    <textarea class="input roster" data-field="roster" bindinput="fieldInput" disabled="{{busy}}" maxlength="-1" value="{{draft}}" placeholder="001 学生甲" />
     <button class="action" bindtap="save" disabled="{{busy}}" loading="{{busy}}">{{busy ? '正在保存…' : '保存名单'}}</button>
     <view class="note" bindtap="cancel">取消</view>
   </view>
   <block wx:elif="{{course}}">
-    <view class="heading">{{course.subject}} · {{course.title}}</view>
+    <view class="row"><view class="heading grow">{{course.subject}} · {{course.title}}</view><text class="link" bindtap="manage">班级管理</text></view>
     <view class="panel box">
       <button wx:if="{{course.active}}" class="action" bindtap="start" disabled="{{busy}}">继续签到</button>
       <view wx:else>
@@ -31,6 +41,11 @@
     <view class="row">
       <text class="muted">已录入人脸 {{enrolled}} / {{course.size}}</text>
       <text class="link" bindtap="toggleMissing">{{missing ? '显示全部' : '只看未录入'}}</text>
+    </view>
+    <progress percent="{{progress}}" activeColor="#087663" backgroundColor="#deebe8" stroke-width="8" border-radius="6"/>
+    <view class="row">
+      <text class="muted">{{progress}}% · 未录入 {{course.size - enrolled}} 人</text>
+      <text class="link" wx:if="{{!course.active && enrolled < course.size}}" bindtap="batch">批量录入 ›</text>
     </view>
     <input class="input" placeholder="搜索学号或姓名" value="{{query}}" bindinput="filter" />
     <view class="empty" wx:if="{{!students.length}}">{{missing && !query ? '全班已录入' : '没有匹配的学生'}}</view>

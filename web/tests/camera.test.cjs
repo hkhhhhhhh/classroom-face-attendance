@@ -101,6 +101,64 @@ test('login and workspace start light and respect a later manual theme selection
   workspace.toggle();
   assert.equal(page(true).theme(),'light');
 });
+const management=fs.readFileSync(path.join(__dirname,'../static/js/management.js'),'utf8');
+test('Excel preview requires confirmation to replace draft and preserves it on failure',async()=>{
+  const el={xlsx:{},editor:{open:true},list:{value:'001 甲'},importHint:{dataset:{}}};
+  let accept=false,fail=false;
+  const env={$:id=>el[id],run:fn=>fn(),confirm:()=>accept,
+    FileReader:class { readAsDataURL(){this.result='data:application/octet-stream;base64,mock';this.onload();} },
+    api:async(path,body)=>{
+      assert.equal(path,'/api/classes/preview');
+      assert.equal(body.file,'mock');
+      if(fail)throw new Error('重复学号');
+      return {roster:'002 乙',size:1};
+    }};
+  vm.runInNewContext(management,env);
+  el.xlsx.files=[{name:'虚构.xlsx',size:2000}];
+  await el.xlsx.onchange();
+  assert.equal(el.list.value,'001 甲');
+  accept=true;
+  await el.xlsx.onchange();
+  assert.equal(el.list.value,'002 乙');
+  fail=true;
+  await assert.rejects(el.xlsx.onchange(),/重复学号/);
+  assert.equal(el.list.value,'002 乙');
+});
+test('report filters, student details and class export share the selected interval',async()=>{
+  const el={};
+  for(const key of ['summaryPanel','summaryStatus','summaryRows','summaryCourse','summaryFrom','summaryTo',
+    'summarySearch','summaryData','summaryRefresh','noStudents','downloadSummary','studentTitle','studentList'])el[key]={value:''};
+  const node=()=>({children:[],append(child){this.children.push(child);},insertCell(){
+    const cell=node();this.append(cell);return cell;
+  },replaceChildren(fragment){this.children=fragment?.children||[];}});
+  Object.assign(el.summaryRows,node());
+  Object.assign(el.studentList,node());
+  el.summaryCourse.value='3';
+  el.summaryFrom.value='2026-03-01';
+  el.summaryTo.value='2026-06-30';
+  const period='?from=2026-03-01&to=2026-06-30';
+  const student={number:'001',name:'甲',manual:1,face:0,present:1,absent:1,total:2,rate:50,leave:0};
+  const env={$:id=>el[id],URLSearchParams,waiting:false,makeButton:(_,fn)=>fn,methods:{manual:'手动签到'},
+    document:{createElement:node,createDocumentFragment:node},openDialog(){},run:fn=>fn(),
+    api:async(path,body)=>{
+      if(!body){
+        assert.equal(path,'/api/classes/3/summary'+period);
+        return {rounds:2,totals:student,students:[student]};
+      }
+      assert.equal(path,'/api/classes/3/student'+period);
+      assert.equal(body.number,'001');
+      return {records:[{id:7,stamp:'2026-05-01',method:'manual',markTime:'10:00'}]};
+    }};
+  vm.runInNewContext(management,env);
+  await el.summaryRefresh.onclick();
+  assert.equal(el.downloadSummary.href,'/api/classes/3/summary.csv'+period);
+  assert.match(el.summaryStatus.textContent,/50%/);
+  await el.summaryRows.children[0].children.at(-1).children[0]();
+  assert.equal(el.studentList.children[0].href,'/reports?id=7');
+  el.summarySearch.value='乙';
+  el.summarySearch.oninput();
+  assert.equal(el.noStudents.hidden,false);
+});
 const desktop=[
   {kind:'audioinput',deviceId:'mic',label:'Microphone'},
   {kind:'videoinput',deviceId:'built-in',label:'Integrated Camera'},
@@ -133,6 +191,46 @@ function setup(){
   const picker=create(dialog,()=>{el.match=null;});
   return {...el,el,media,dialog,picker,requests,storage,env};
 }
+test('batch enrollment skips students, releases the camera and saves only the current student',async()=>{
+  const {env,el,dialog,requests}=setup();
+  const sent=[];
+  let reloads=0;
+  for(const key of ['cameraTitle','batch','queueTools','queueStatus','skipPerson'])el[key]={};
+  el.camera=dialog;
+  Object.assign(dialog,{open:false,showModal(){this.open=true;},close(){this.open=false;this.onclose();}});
+  Object.assign(el.video,{videoWidth:640,videoHeight:480,currentTime:1,readyState:4});
+  const buttons=['甲','乙','丙'].map((name,i)=>({dataset:{name,enroll:'00'+(i+1)}}));
+  const document=Object.assign(new EventTarget(),{
+    getElementById:id=>el[id],
+    querySelector:q=>q==='main'?{dataset:{course:4}}:el.error,
+    querySelectorAll:q=>q==='[data-ready="0"]'||q==='[data-enroll]'?buttons:[],
+    createElement:()=>({getContext:()=>({drawImage(){}}),toDataURL:()=> 'synthetic'})
+  });
+  Object.assign(env,{document,window:Object.assign(new EventTarget(),{isSecureContext:true}),
+    location:{reload(){reloads++;}},
+    fetch:async(url,options)=>{
+      assert.equal(url,'/api/classes/4/face');
+      sent.push(JSON.parse(options.body));
+      return {ok:true,status:200,headers:{get:()=>'application/json'},json:async()=>({success:true})};
+    }
+  });
+  const workspace=fs.readFileSync(path.join(__dirname,'../static/js/workspace.js'),'utf8');
+  vm.runInNewContext(source+'\n'+workspace,env);
+  el.batch.onclick();
+  assert.match(el.cameraTitle.textContent,/甲/);
+  el.skipPerson.onclick();
+  assert.equal(requests.length,0);
+  await el.enable.onclick();
+  const track=el.video.srcObject.track;
+  await el.capture.onclick();
+  assert.equal(track.stopped,true);
+  assert.equal(el.video.srcObject,null);
+  assert.equal(requests.length,1);
+  assert.deepEqual(sent,[{number:'002',name:'乙',missingOnly:true,image:'synthetic',consent:true}]);
+  assert.match(el.cameraTitle.textContent,/丙/);
+  dialog.close();
+  assert.equal(reloads,1);
+});
 test('first permission exposes device names, never opens on refresh',async()=>{
   const s=setup();
   s.media.enumerateDevices=async()=>s.requests.length?desktop:[{kind:'videoinput',deviceId:'',label:''}];

@@ -16,7 +16,7 @@ from itsdangerous import URLSafeTimedSerializer, BadData
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
 os.environ["OPENCV_OPENCL_RUNTIME"] = "disabled"
-from core import accounts, database, store
+from core import accounts, database, store, management
 from core.store import Problem, require, fmt
 
 METHODS = {"absent":"未签到","manual":"手动签到","face":"刷脸签到","leave":"请假代签"}
@@ -63,6 +63,23 @@ def create_app(path, password, clock=time.time, *, face_engine=None):
 
     def tx():
         return store.transaction(path,clock,owner=session["user"])
+
+    management.register(app, "/api", tx)
+
+    @app.get("/api/classes/<int:cid>/summary.csv")
+    def summary_csv(cid):
+        with tx() as (db, _):
+            report = management.report(db, cid, request.args)
+        out = io.StringIO(newline="")
+        writer = csv.writer(out)
+        writer.writerow(["课程","班级","学号","姓名","应到","已签","刷脸","手动","请假","未签","签到率"])
+        course = report["course"]
+        for r in report["students"]:
+            writer.writerow([spreadsheet(v) for v in (course["subject"], course["title"], r["number"],
+                r["name"], r["total"], r["present"], r["face"], r["manual"], r["leave"], r["absent"],
+                str(r["rate"]) + "%")])
+        return Response(out.getvalue().encode("utf-8-sig"), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="summary-{cid}.csv"'})
 
     @cache
     def face_service():
@@ -165,6 +182,9 @@ def create_app(path, password, clock=time.time, *, face_engine=None):
         cid=b.get("course")
         require(cid is None or type(cid) is int, "班级编号无效。")
         with tx() as (db, _):
+            if cid is not None and "previous" in b:
+                previous = "\n".join(r["number"]+" "+r["name"] for r in store.roster(db,cid))
+                require(previous == b["previous"], "名单已变化，请刷新后重试。", 409)
             cid=store.save_roster(db,b.get("subject"),b.get("title"),b.get("roster"),cid)
         return {"course":cid}
 
@@ -224,11 +244,11 @@ def create_app(path, password, clock=time.time, *, face_engine=None):
         remove=b.get("remove") is True
         require(remove or b.get("consent") is True,"请先确认已获授权。")
         with tx() as (db,_):
-            store.check_enrollment(db,cid,number,b.get("name"))
+            store.check_enrollment(db,cid,number,b.get("name"),missing_only=b.get("missingOnly") is True)
         faces=face_service()
         probe=None if remove else faces.extract(b.get("image"))
         with tx() as (db,_):
-            store.check_enrollment(db,cid,number,b.get("name"))
+            store.check_enrollment(db,cid,number,b.get("name"),missing_only=b.get("missingOnly") is True)
             if remove:
                 faces.remove(db,cid,number)
             else:

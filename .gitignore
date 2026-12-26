@@ -40,6 +40,7 @@
 !/miniprogram/pages/course/
 !/miniprogram/pages/round/
 !/miniprogram/pages/face/
+!/miniprogram/pages/summary/
 /miniprogram/pages/*/*
 !/miniprogram/pages/*/index.js
 !/miniprogram/pages/*/index.json

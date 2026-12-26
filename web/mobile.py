@@ -17,7 +17,7 @@ from werkzeug.serving import make_server
 
 WEB = Path(__file__).resolve().parent
 sys.path.insert(0, str(WEB))
-from core import accounts, database, store
+from core import accounts, database, store, management
 from core.store import Problem, require
 
 PREFIX = "/mobile/v1"
@@ -101,6 +101,8 @@ def create_mobile_app(target, clock=time.time, *, https_host=None, face_engine=N
 
     def tx():
         return store.transaction(target, clock, owner=g.user)
+
+    management.register(app, PREFIX, tx)
 
     def sign_in(action):
         name = accounts.username(request.json.get("username"))
@@ -217,7 +219,7 @@ def create_mobile_app(target, clock=time.time, *, https_host=None, face_engine=N
         number = store.field(body.get("number"), "学号", 32)
         name = body.get("name")
         with tx() as (db, _):
-            store.check_enrollment(db, cid, number, name)
+            store.check_enrollment(db, cid, number, name, missing_only=body.get("missingOnly") is True)
             if body.get("remove") is True:
                 face_service().remove(db, cid, number)
                 return {"success": True}
@@ -225,7 +227,7 @@ def create_mobile_app(target, clock=time.time, *, https_host=None, face_engine=N
         service = face_service()
         probe = service.extract(body.get("image"))
         with tx() as (db, _):
-            store.check_enrollment(db, cid, number, name)
+            store.check_enrollment(db, cid, number, name, missing_only=body.get("missingOnly") is True)
             service.register(db, cid, number, probe)
         return {"success": True}
 

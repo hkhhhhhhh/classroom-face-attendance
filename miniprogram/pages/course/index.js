@@ -4,12 +4,13 @@ function validId(id) {
 
 Page({
   data: { course: null, mode: 'detail', busy: false, starting: false, original: '', error: '', timed: false,
-    students: [], enrolled: 0, query: '', missing: false },
+    students: [], enrolled: 0, progress: 0, query: '', missing: false, draft: '', importHint: '' },
 
   onLoad(options) {
     this.fields = {}
     if (options.mode === 'create' && options.id === undefined) {
       this.setData({ mode: 'create' })
+      if (validId(Number(options.copy))) return this.copyRoster(Number(options.copy))
       return
     }
     const id = Number(options.id)
@@ -56,10 +57,101 @@ Page({
     this.fields = {}
     this.minutes = ''
     // Only send the visible rows to the renderer. Build the edit text on demand.
+    const enrolled = roster.filter(r => r.enrolled).length
     this.setData({ course: { ...summary, size: roster.length }, mode: 'detail',
-      original: '', busy: false, timed: false, error: '',
-      enrolled: roster.filter(r => r.enrolled).length,
+      original: '', draft: '', importHint: '', busy: false, timed: false, error: '',
+      enrolled, progress: Math.floor(100 * enrolled / roster.length),
       students: this.filtered(this.data.query, this.data.missing) })
+  },
+
+  async copyRoster(id) {
+    this.setData({ busy: true })
+    try {
+      const course = await getApp().api.request('/classes/' + id)
+      if (this.disposed) return
+      const roster = course.roster.map(r => r.number + ' ' + r.name).join('\n')
+      this.fields = { roster, subject: course.subject }
+      this.setData({ draft: roster, copySubject: course.subject,
+        importHint: '仅复制学号和姓名，请填写新班级名。人脸模板和考勤记录不会复制。' })
+    } catch (error) {
+      if (!this.disposed) this.setData({ error: error.message })
+    } finally {
+      if (!this.disposed) this.setData({ busy: false })
+    }
+  },
+
+  manage() {
+    if (this.data.busy || this.data.mode !== 'detail') return
+    const { course } = this.data
+    wx.showActionSheet({
+      itemList: course.active ? ['复制名单到新班'] : ['复制名单到新班', '修改课程与班级名'],
+      success: ({ tapIndex }) => {
+        if (tapIndex === 0) return wx.navigateTo({ url: '/pages/course/index?mode=create&copy=' + course.id })
+        if (tapIndex !== 1 || course.active) return
+        this.fields = { subject: course.subject, title: course.title }
+        this.setData({ mode: 'rename', error: '' })
+      }
+    })
+  },
+
+  async rename() {
+    if (this.data.busy || this.data.mode !== 'rename') return
+    const { id, subject, title } = this.data.course
+    this.setData({ busy: true, error: '' })
+    try {
+      const updated = await getApp().api.request('/classes/' + id + '/rename',
+        { ...this.fields, previous: { id, subject, title } })
+      if (this.disposed) return
+      this.setData({ mode: 'detail', busy: false, course: { ...this.data.course, ...updated } })
+      await this.load()
+    } catch (error) {
+      if (!this.disposed) this.setData({ busy: false, error: error.message })
+    }
+  },
+
+  importExcel() {
+    if (this.data.busy || this.confirming) return
+    const fail = err => {
+      if (!this.disposed) this.setData({ busy: false, error: /cancel/.test(err.errMsg || '') ? '' :
+        '无法选择或读取文件，可从 Excel 复制两列粘贴，或用同账号联调网页导入。' })
+    }
+    if (!wx.chooseMessageFile) return fail({})
+    this.setData({ busy: true, error: '' })
+    wx.chooseMessageFile({
+      count: 1, type: 'file', extension: ['xlsx'], fail,
+      success: ({ tempFiles }) => {
+        const file = tempFiles[0]
+        if (!file || this.disposed) return fail({})
+        if (file.size > 350 * 1024) return this.setData({ busy: false, error: '文件不能超过 350 KB。' })
+        wx.getFileSystemManager().readFile({ filePath: file.path, encoding: 'base64', fail,
+          success: result => this.previewExcel(result.data) })
+      }
+    })
+  },
+
+  async previewExcel(file) {
+    try {
+      const data = await getApp().api.request('/classes/preview', { file })
+      if (this.disposed) return
+      const apply = () => {
+        this.fields.roster = data.roster
+        this.setData({ draft: data.roster, importHint: '已读入 ' + data.size + ' 人，请核对后保存。' })
+      }
+      if (!(this.fields.roster || '').trim()) return apply()
+      this.confirming = true
+      wx.showModal({ title: '替换编辑框中的名单？', content: '已读入 ' + data.size + ' 人。核对并保存后才会更新班级。',
+        success: r => { if (r.confirm && !this.disposed) apply() },
+        complete: () => { this.confirming = false } })
+    } catch (error) {
+      if (!this.disposed) this.setData({ error: error.message })
+    } finally {
+      if (!this.disposed) this.setData({ busy: false })
+    }
+  },
+
+  batch() {
+    if (this.data.busy || this.data.course.active || this.data.enrolled === this.data.course.size) return
+    wx.navigateTo({ url: '/pages/face/index?course=' + this.courseId + '&batch=1' })
   },
 
   filtered(query, missing) {
@@ -119,12 +211,12 @@ Page({
     if (this.data.busy || this.data.mode !== 'detail' || !this.data.course || this.data.course.active) return
     const original = this.roster.map(r => r.number + ' ' + r.name).join('\n')
     this.fields = { roster: original }
-    this.setData({ mode: 'edit', original, error: '' })
+    this.setData({ mode: 'edit', original, draft: original, importHint: '', error: '' })
   },
 
   cancel() {
     if (this.data.busy || this.confirming) return
-    if (this.data.mode !== 'edit') return wx.navigateBack()
+    if (!['edit', 'rename'].includes(this.data.mode)) return wx.navigateBack()
     this.fields = {}
     this.setData({ mode: 'detail', original: '', error: '' })
     return this.load()

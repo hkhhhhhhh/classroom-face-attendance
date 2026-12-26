@@ -76,13 +76,32 @@
 <button class="btn btn-primary" id="create">＋ 新建班级</button></div>
 <section class="card stack">
 {% if course %}
-<div class="spread">{{choose_course('rosterCourse')}}<button class="btn btn-secondary" id="edit">编辑名单</button></div>
+{% set enrolled = roster|selectattr('enrolled')|list|length %}
+{% set current = courses|selectattr('id','equalto',course.id)|first %}
+<div class="spread">{{choose_course('rosterCourse')}}<div class="actions">
+<button class="btn btn-ghost" id="duplicate">复制名单到新班</button>
+<button class="btn btn-secondary" id="rename" {{'disabled' if current.active}}>修改课程与班级名</button>
+<button class="btn btn-secondary" id="edit" {{'disabled' if current.active}}>编辑名单</button></div></div>
 <div class="spread"><h2>{{course.title}} · {{roster|length}} 人</h2><a href="/attend?course={{course.id}}">进入课堂签到 →</a></div>
+<div class="spread roster-progress">
+<div><strong>人脸已录入 {{enrolled}} / {{roster|length}}</strong>　未录入 {{roster|length-enrolled}} 人
+<progress value="{{enrolled}}" max="{{roster|length}}" aria-label="人脸录入进度"></progress></div>
+{% if current.active %}<span class="muted">签到期间不可修改名单和模板</span>
+{% elif enrolled < roster|length %}<button class="btn btn-primary" id="batch">批量录入未录入学生</button>
+{% else %}<span class="badge badge-green">全班已录入</span>{% endif %}</div>
+<div class="actions"><input class="form-control" id="filterRoster" type="search" placeholder="搜索姓名或学号" aria-label="搜索姓名或学号">
+<label class="choice"><input type="checkbox" id="missingOnly">只看未录入</label><span id="visibleCount" class="muted"></span></div>
+<dialog id="renameDialog"><form class="stack" id="renameForm"><h2>修改课程与班级名</h2>
+<label>课程名称<input class="form-control" id="renameSubject" value="{{course.subject}}" required maxlength="50"></label>
+<label>班级名称<input class="form-control" id="renameTitle" value="{{course.title}}" required maxlength="50"></label>
+<p class="muted">仅更改所选班级。历史报表同步显示新名称，名单和考勤记录保留。</p>
+<p class="error" role="alert"></p><div class="actions"><button class="btn btn-primary">保存名称</button>
+<button type="button" class="btn btn-secondary" data-close>取消</button></div></form></dialog>
 <div class="table-wrap"><table class="data-table"><thead><tr><th>学号</th><th>姓名</th><th>人脸模板</th><th>操作</th></tr></thead>
 <tbody>{% for s in roster %}
 <tr><td>{{s.number}}</td><td>{{s.name}}</td><td>{{'已录入' if s.enrolled else '未录入'}}</td>
-<td><button class="btn btn-secondary btn-sm" data-enroll="{{s.number}}" data-name="{{s.name}}">{{'重新录入' if s.enrolled else '录入人脸'}}</button>
-{% if s.enrolled %}<button class="btn btn-ghost btn-sm" data-remove="{{s.number}}" data-name="{{s.name}}">移除模板</button>{% endif %}</td></tr>
+<td><button class="btn btn-secondary btn-sm" data-enroll="{{s.number}}" data-name="{{s.name}}" data-ready="{{1 if s.enrolled else 0}}" {{'disabled' if current.active}}>{{'重新录入' if s.enrolled else '录入人脸'}}</button>
+{% if s.enrolled %}<button class="btn btn-ghost btn-sm" data-remove="{{s.number}}" data-name="{{s.name}}" {{'disabled' if current.active}}>移除模板</button>{% endif %}</td></tr>
 {% endfor %}</tbody></table></div>
 <p class="muted">测试请使用虚构名单。录入前请确认已获授权。人脸特征经当前 Windows 账户加密后保存到{{ '本机数据库' if local else ' PostgreSQL 测试库' }}，不保存照片。</p>
 {% else %}
@@ -91,8 +110,11 @@
 </section>
 <dialog id="editor"><form class="stack" id="rosterForm">
 <h2 id="editorTitle">新建班级</h2>
+<p id="copyHint" class="muted" hidden>只复制学号和姓名，不复制人脸模板或签到记录。</p>
 <label>课程名称<input id="subject" class="form-control" maxlength="50" required placeholder="如 高等数学"></label>
 <label>班级名称<input id="title" class="form-control" maxlength="50" required placeholder="如 计算机二班"></label>
+<label>导入 Excel 名单<input class="form-control" type="file" id="xlsx" accept=".xlsx"></label>
+<p class="muted" id="importHint" role="status">首张表 A 列学号、B 列姓名，学号建议设为文本。.xlsx 不超过 350 KB。导入后请核对再保存。</p>
 <label>学生名单<textarea rows="7" class="form-control" id="list" required placeholder="2026001 学生甲&#10;2026002 学生乙">{% for s in roster %}{{s.number}} {{s.name}}&#10;{% endfor %}</textarea></label>
 <p class="muted">每行填学号和姓名，中间用空格、逗号或制表符分隔，也可从表格复制两列。编辑时请保留完整名单。</p>
 <div class="actions"><button class="btn btn-primary">保存名单</button><button type="button" class="btn btn-secondary" data-close>取消</button></div>
@@ -118,6 +140,24 @@
 {% elif active_page=='reports' and not data %}
 <div class="spread"><div><h1>考勤报表</h1><p class="muted">每场单独保存。打开场次可查看两份名单、更正记录或导出 CSV。</p></div>
 <a href="/attend" class="btn btn-primary">发起签到</a></div>
+{% if courses %}
+<details class="card" id="summaryPanel"><summary>多场次汇总与个人考勤</summary>
+<div class="stack report-body">
+<div class="actions"><label>课程与班级{{choose_course('summaryCourse')}}</label>
+<label>从<input type="date" class="form-control" id="summaryFrom"></label>
+<label>至<input type="date" class="form-control" id="summaryTo"></label>
+<button id="summaryRefresh" class="btn btn-secondary">刷新汇总</button></div>
+<p class="muted">按开场日期统计已结束场次。请假计入已签。按每场名单中的学号和姓名汇总，改名后分列。</p>
+<p role="status" id="summaryStatus"></p>
+<section id="summaryData" class="stack" hidden>
+<div class="spread"><input class="form-control" type="search" id="summarySearch" placeholder="搜索学号或姓名" aria-label="搜索学号或姓名">
+<a id="downloadSummary">导出全班汇总 CSV ↓</a></div>
+<div class="table-wrap"><table class="data-table"><thead><tr>{% for field in ['学号','姓名','应到','已签','刷脸','手动','请假','未签','签到率','个人明细'] %}<th>{{field}}</th>{% endfor %}</tr></thead><tbody id="summaryRows"></tbody></table>
+<p class="muted" hidden id="noStudents">没有匹配的学生</p></div></section>
+</div></details>
+<dialog id="studentHistory"><section class="stack"><div class="spread"><h2 id="studentTitle"></h2><button data-close class="btn btn-secondary">关闭</button></div>
+<p class="error" role="alert"></p><div id="studentList" class="stack"></div></section></dialog>
+{% endif %}
 <div class="card actions"><label>课程与班级<select id="historyCourse" class="form-control"><option value="">全部课程</option>{% for c in courses %}<option value="{{c.id}}">{{c.subject}} · {{c.title}}</option>{% endfor %}</select></label>
 <label>签到日期<input class="form-control" type="date" id="historyDay"></label>
 <button class="btn btn-secondary" id="clear">重置筛选</button></div>
@@ -163,6 +203,7 @@
 {% if scanning %}
 <p class="muted">请依次靠近镜头并居中，排队同学稍往后站。连续两次匹配同一人后自动签到。仅在本机处理，不保存照片。未启用活体检测，请老师现场核对。</p>
 {% else %}
+<div id="queueTools" class="spread" hidden><strong id="queueStatus"></strong><button class="btn btn-secondary btn-sm" id="skipPerson">跳过此人</button></div>
 <p class="muted">照片只在本机处理，不留存。加密特征保存到{{ '本机数据库' if local else ' PostgreSQL 测试库' }}。请确认已获授权，每次只让一人入镜。未启用活体检测，请核对本人。</p>
 {% endif %}
 <div class="camera-picker">
@@ -190,4 +231,5 @@
 <div class="toast-container" id="toastContainer" role="status"></div>
 <script src="/static/js/sidebar.js"></script>
 <script src="/static/js/workspace.js"></script>
+{% if active_page in ('reports','students') %}<script src="/static/js/management.js"></script>{% endif %}
 </body></html>

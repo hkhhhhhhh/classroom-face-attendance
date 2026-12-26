@@ -5,6 +5,7 @@ from io import BytesIO
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 WEB = Path(__file__).resolve().parents[1]
@@ -66,6 +67,94 @@ class MobileTest(unittest.TestCase):
         response = self.web.post("/api/" + route, base_url=ORIGIN, headers={"Origin": ORIGIN}, json=data)
         self.assertEqual(response.status_code, 200, route)
         return response.json
+
+    def test_excel_preview_only(self):
+        token = self.call("/register", body=USER)["token"]
+        self.browser("login", USER)
+        def book(extra=""):
+            out = BytesIO()
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("xl/workbook.xml", '<workbook xmlns:r="rel"><sheets><sheet r:id="a"/></sheets></workbook>')
+                z.writestr("xl/_rels/workbook.xml.rels", '<rels><x Id="a" Type="r/worksheet" Target="worksheets/sheet2.xml"/></rels>')
+                z.writestr("xl/sharedStrings.xml", "<sst><si><t>001</t></si><si><t>同学甲</t></si></sst>")
+                z.writestr("xl/styles.xml", '<s><numFmts><numFmt numFmtId="164" formatCode="000"/></numFmts><cellXfs><xf/><xf numFmtId="164"/></cellXfs></s>')
+                z.writestr("xl/worksheets/sheet2.xml", """<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+                    <row><c r="A1" t="inlineStr"><is><t>学号</t></is></c><c r="B1" t="inlineStr"><is><t>姓名</t></is></c></row>
+                    <row><c r="A2" t="s"><v>0</v></c><c r="B2" t="s"><v>1</v></c></row>
+                    <row><c r="A3" s="1"><v>2</v></c><c r="B3" t="inlineStr"><is><t>同学乙</t></is></c></row>
+                    """ + extra + "</sheetData></worksheet>")
+            return {"file": base64.b64encode(out.getvalue()).decode()}
+        url = "/classes/preview"
+        result = self.call(url, token, body=book())
+        self.assertEqual(result, {"roster": CLASS["roster"], "size": 2})
+        self.assertEqual(self.browser("classes/preview", book()), result)
+        rows = ''.join(f'<row r="{n}"><c r="A{n}"><v>{n}</v></c><c r="B{n}" t="inlineStr"><is><t>学生{n}</t></is></c></row>'
+                       for n in range(4, 1002))
+        large = self.call(url, token, body=book(rows))
+        self.assertEqual(large["size"], 1000)
+        self.assertTrue(large["roster"].endswith("1001 学生1001"))
+        self.call(url, token, 400, book(rows + '<row><c r="A1002"><v>1002</v></c><c r="B1002"><v>1</v></c></row>'))
+        for invalid in [book('<row><c r="A4"><f>1</f></c></row>'),
+                        book('<row><c r="A4" t="s"><v>0</v></c><c r="B4"><v>2</v></c></row>'),
+                        book('<row><c r="B4"><v>2</v></c></row>'), {"file": "bad"}]:
+            self.call(url, token, 400, invalid)
+        self.assertEqual(self.call("/classes", token)["classes"], [])
+
+    def test_summary_includes_face_and_keeps_corrections(self):
+        self.begin()
+        self.match(1, 45)
+        self.match(2, 55)
+        self.call(self.path_round + "/end", self.token, body={})
+        data = self.call(self.course + "/summary", self.token)
+        self.assertEqual(data["totals"]["face"], 1)
+        self.assertEqual(data["students"][0]["rate"], 100)
+        self.call(self.path_round + "/correct", self.token, body=dict(number="001", method="absent", note="纠错"))
+        data = self.call(self.course + "/summary", self.token)
+        self.assertEqual(data["totals"]["face"], 0)
+        self.assertEqual(data["students"][0]["rate"], 0)
+
+    def test_management_and_history(self):
+        self.setup_faces()
+        token, url = self.token, self.course
+        self.browser("login", USER)
+        self.call(url + "/face", token, body=self.student)
+        self.call(url + "/face", token, 409, dict(self.student, missingOnly=True))
+        copied = self.call("/classes", token, body=dict(CLASS, title="新班"))
+        self.assertFalse(any(s["enrolled"] for s in copied["detail"]["roster"]))
+        previous = dict(id=self.cid, subject=CLASS["subject"], title=CLASS["title"])
+        self.call(url + "/rename", token, 409, dict(previous=previous, subject=CLASS["subject"], title="新班"))
+        change = dict(previous=previous, subject="英语", title="二班")
+        self.call(url + "/rename", token, body=change)
+        self.call(url + "/rename", token, 409, change)
+        self.assertTrue(self.call(url, token)["roster"][0]["enrolled"])
+        other = self.call("/register", body=dict(USER, username="demoOther"))["token"]
+        self.call(url + "/rename", other, 404, change)
+        self.call(url + "/summary", other, 404)
+        self.call(url + "/student", other, 404, self.student)
+        self.call(url + "/summary?from=2026-03-01&to=2025-01-01", token, 400)
+        self.call(url + "/summary?to=bad", token, 400)
+        day = store.fmt(self.now, "%Y-%m-%d")
+        for i in range(2):
+            rid = self.call("/rounds", token, body=dict(course=self.cid, minutes=0))["id"]
+            path = f"/rounds/{rid}"
+            self.assertEqual(self.call(url + "/summary", token)["rounds"], i)
+            self.call(url + "/rename", token, 409, dict(change, previous=dict(id=self.cid,subject="英语",title="二班")))
+            self.call(path + "/mark", token, body=dict(number="001", method="leave"))
+            self.call(path + "/end", token, body={})
+            if not i:
+                self.now += 86400
+                token = self.call("/login", body=USER)["token"]
+                self.call("/classes", token, body=dict(course=self.cid, previous=CLASS["roster"], roster="001 同学丙"))
+        self.call(path + "/correct", token, body=dict(number="001", method="manual", note="纠错"))
+        stats = self.call(url + "/summary", token)
+        self.assertEqual(len(stats["students"]), 3)
+        self.assertEqual(stats["totals"], dict(total=3, present=2, leave=1, manual=1, face=0, absent=1, rate=66.7))
+        self.assertEqual(self.call(url + "/student", token, body=dict(number="001",name="同学甲"))["records"][0]["method"], "leave")
+        self.assertEqual(self.call(url + f"/summary?from={day}&to={day}", token)["rounds"], 1)
+        self.assertEqual(self.web.get("/api"+url+"/summary", base_url=ORIGIN).json, stats)
+        csv = self.web.get("/api"+url+"/summary.csv", base_url=ORIGIN).data.decode("utf-8-sig")
+        self.assertIn("英语,二班,001,同学甲", csv)
+        self.assertEqual(len(csv.splitlines()), 4)
 
     def test_sessions(self):
         self.call("/register", status=409, body=dict(USER, username="teacher"))

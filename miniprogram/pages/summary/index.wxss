@@ -1,0 +1,3 @@
+.right { text-align: right; }
+.heading text:last-child { color: #087663; }
+picker { overflow-wrap: anywhere; }

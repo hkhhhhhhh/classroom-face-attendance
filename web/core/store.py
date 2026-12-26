@@ -89,10 +89,11 @@ def changes(db, rid):
     return [dict(r) for r in db.execute("SELECT * FROM changes WHERE rid=? ORDER BY id DESC", (rid,))]
 
 
-def check_enrollment(db, cid, number, name):
+def check_enrollment(db, cid, number, name, *, missing_only=False):
     course(db, cid)
-    row = db.execute("SELECT name FROM roster WHERE course=? AND number=?", (cid, number)).fetchone()
+    row = db.execute("SELECT name,feature IS NOT NULL AS enrolled FROM roster WHERE course=? AND number=?", (cid, number)).fetchone()
     require(row and row["name"] == name, "名单已变化，请刷新。", 409)
+    require(not missing_only or not row["enrolled"], "该学生已有模板，请跳过或返回名单核对。", 409)
     require(not active(db, cid), "请先结束本班签到。", 409)
 
 

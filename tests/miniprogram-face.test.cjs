@@ -24,7 +24,7 @@ function setup(t, enroll = false) {
   }
   const api = { local: true, async request(url, body) {
     state.calls.push({ url, body })
-    if (url === '/classes/2') return { roster: [{ name: '甲', number: '001' }] }
+    if (url === '/classes/2') return { roster: state.roster || [{ name: '甲', number: '001' }] }
     if (url === '/rounds/1') return { canScan: true, id: 1 }
     if (url.endsWith('/scan')) return { scan: 'mockScan' }
     if (url.endsWith('/stop')) return {}
@@ -84,6 +84,35 @@ test('录入须手动拍摄、画质失败可重试、成功释放相机且不�
   assert.equal(s.page.data.result, '录入成功')
   assert.equal(s.stops, 1)
   assert.ok(!JSON.stringify(s.page.data).includes('base64'))
+})
+
+test('批量录入跳过已有模板，逐人授权，每次成功后关闭镜头', async t => {
+  const s = setup(t, true)
+  s.roster = ['甲','乙','丙','丁'].map((name, i) => ({ name, number: '00' + (i+1), enrolled: !i }))
+  const page = s.page
+  await page.onLoad({ course: '2', batch: '1' })
+  assert.equal(page.data.batchTotal, 3)
+  assert.match(page.data.title, /乙/)
+  page.nextPerson()
+  assert.match(page.data.title, /丙/)
+  assert.equal(s.auth, undefined)
+  await s.open()
+  await s.send(frame)
+  page.nextPerson()
+  assert.match(page.data.title, /丙/)
+  s.answer = () => ({ success: true })
+  page.capture()
+  await s.send(frame)
+  assert.equal(s.calls.at(-1).body.missingOnly, true)
+  assert.equal(s.calls.at(-1).body.number, '003')
+  assert.equal(s.stops, 1)
+  page.nextPerson()
+  assert.match(page.data.title, /丁/)
+  assert.equal(page.data.batchSaved, 1)
+  assert.equal(page.data.consent, false)
+  page.start()
+  assert.equal(page.session, null)
+  assert.equal(s.calls.length, 2)
 })
 
 test('扫描串行请求，模糊帧清除旧姓名，后台停止且不结束场次', async t => {

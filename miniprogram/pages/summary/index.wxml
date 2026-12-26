@@ -1,0 +1,46 @@
+<view class="screen">
+  <view wx:if="{{error}}" class="warning">{{error}}</view>
+  <block wx:if="{{student}}">
+    <view class="link" bindtap="closePerson">‹ 返回班级汇总</view>
+    <view class="heading">{{student.name}} · {{student.number}}</view>
+    <view class="muted">{{courses[selected].label}} · {{from || '最早'}} 至 {{to || '今天'}}</view>
+    <view class="panel box">
+      <view class="row heading"><text>已签 {{student.present}} / {{student.total}}</text><text>{{student.rate}}%</text></view>
+      <view class="muted">刷脸 {{student.face}}　手动 {{student.manual}}　请假 {{student.leave}}　未签 {{student.absent}}</view>
+    </view>
+    <view class="person row" wx:for="{{records}}" wx:key="id" bindtap="openRound" data-id="{{item.id}}">
+      <view class="grow">第 {{item.id}} 场<view class="muted">{{item.stamp}}</view></view>
+      <view class="right">{{item.label}} ›<view class="muted">{{item.markTime}}</view></view>
+    </view>
+  </block>
+  <block wx:elif="{{courses.length}}">
+    <picker range="{{courses}}" range-key="label" value="{{selected}}" data-key="selected" bindchange="choose">
+      <view class="panel box heading">{{courses[selected].label}} ⌄</view>
+    </picker>
+    <view class="row">
+      <picker mode="date" data-key="from" bindchange="choose"><view class="link">{{from || '开始日期'}} ⌄</view></picker>
+      <text class="muted">至</text>
+      <picker mode="date" data-key="to" bindchange="choose"><view class="link">{{to || '结束日期'}} ⌄</view></picker>
+      <text class="link" bindtap="reset">重置</text>
+    </view>
+    <view class="muted">按开场日期汇总已结束场次。请假计入已签。按每场名单的学号和姓名统计，改名后分列。</view>
+    <block wx:if="{{report && report.rounds}}">
+      <view class="panel box">
+        <view class="row heading"><text>{{report.rounds}} 场 · 签到率</text><text>{{report.totals.rate}}%</text></view>
+        <view>应到 {{report.totals.total}} 人次　已签 {{report.totals.present}} 人次</view>
+        <view class="muted">刷脸 {{report.totals.face}}　手动 {{report.totals.manual}}　请假 {{report.totals.leave}}　未签 {{report.totals.absent}}</view>
+      </view>
+      <view class="heading">个人考勤</view>
+      <input class="input" placeholder="搜索姓名或学号" value="{{query}}" bindinput="search"/>
+      <view class="person row" wx:for="{{rows}}" wx:key="key" data-index="{{index}}" bindtap="personal">
+        <view class="grow">{{item.name}} · {{item.number}}<view class="muted">已签 {{item.present}} / {{item.total}}　请假 {{item.leave}}　未签 {{item.absent}}</view></view>
+        <text class="link">{{item.rate}}% ›</text>
+      </view>
+      <view class="empty" wx:if="{{!found}}">没有匹配的学生</view>
+      <button class="action secondary" wx:if="{{found > rows.length}}" bindtap="more">继续加载（{{rows.length}} / {{found}}）</button>
+    </block>
+    <view class="empty" wx:elif="{{report}}">该时段没有已结束的场次</view>
+  </block>
+  <view class="empty" wx:elif="{{!busy && !error}}">请先创建班级</view>
+  <view class="note" wx:if="{{busy}}">正在读取考勤记录…</view>
+</view>

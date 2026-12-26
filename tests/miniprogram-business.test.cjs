@@ -356,6 +356,47 @@ test('新建后暂存的名单只交给本次登录的指定班级，不跨账�
   assert.equal(api.takeCreatedCourse(4), undefined)
 })
 
+test('Excel 仅替换编辑草稿，原名单仍用于保存冲突检查', async () => {
+  let choice, dialog
+  const api = { async request(url, body) {
+    if (!body) return sample
+    assert.equal(url, '/classes/preview')
+    assert.equal(body.file, 'mock-xlsx')
+    return { roster: '008 新同学', size: 1 }
+  } }
+  const page = makePage('course', api, {
+    chooseMessageFile(o) { choice = o },
+    getFileSystemManager() { return { readFile: o => o.success({ data: 'mock-xlsx' }) } },
+    showModal(o) { dialog = o }
+  })
+  page.onLoad({ id: '4' })
+  await page.onShow()
+  assert.equal(page.data.progress, 50)
+  page.edit()
+  for (const confirm of [false, true]) {
+    page.importExcel()
+    choice.success({ tempFiles: [{ size: 1024, path: 'virtual' }] })
+    await new Promise(resolve => setImmediate(resolve))
+    dialog.success({ confirm })
+    dialog.complete()
+    assert.equal(page.data.original, '001 甲\n002 乙')
+    assert.equal(page.fields.roster, confirm ? '008 新同学' : page.data.original)
+  }
+  await page.cancel()
+  assert.equal(page.data.students.length, 2)
+})
+
+test('复制班级只预填学号姓名和课程，保存使用新建模式', async () => {
+  const page = makePage('course', { request: async () => sample })
+  await page.onLoad({ mode: 'create', copy: '4' })
+  assert.equal(page.data.mode, 'create')
+  assert.equal(page.data.draft, '001 甲\n002 乙')
+  assert.equal(page.fields.subject, sample.subject)
+  assert.equal(page.fields.course, undefined)
+  assert.equal(page.fields.title, undefined)
+  assert.equal(page.fields.roster.includes('enrolled'), false)
+})
+
 // Opt in only against the disposable web/tests/mobile_http.py pair.
 test('本机 HTTP 联调：页面注册、建班、签到、报表、网页读取和退出', {
   skip: process.env.ATTENDANCE_TEST_LOCAL !== '1'
@@ -424,6 +465,21 @@ test('本机 HTTP 联调：页面注册、建班、签到、报表、网页读�
   home.setData({ tab: 2 })
   await home.refresh()
   assert.equal(home.data.results[0].percent, 50)
+  const summary = makePage('summary', api, { pageScrollTo() {} })
+  await summary.onLoad()
+  assert.equal(summary.data.report.totals.rate, 50)
+  assert.equal(summary.data.report.totals.leave, 1)
+  summary.search({ detail: { value: '001' } })
+  assert.equal(summary.data.found, 1)
+  await summary.personal({ currentTarget: { dataset: { index: 0 } } })
+  assert.equal(summary.data.records[0].label, '未签到')
+  summary.closePerson()
+  summary.setData({ from: '2026-03-01', to: '2026-01-01' })
+  await summary.refresh()
+  assert.equal(summary.data.report, null)
+  assert.match(summary.data.error, /开始日期/)
+  await summary.reset()
+  assert.equal(summary.data.rows.length, 2)
   const origin = 'http://127.0.0.1:18766'
   const browser = await fetch(origin + '/api/login', {
     method: 'POST', headers: { Origin: origin, 'content-type': 'application/json' },
