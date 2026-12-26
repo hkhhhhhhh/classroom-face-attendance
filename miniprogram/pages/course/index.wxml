@@ -1,45 +1,46 @@
 <view class="screen">
   <view class="warning" wx:if="{{error}}">{{error}}</view>
-  <view wx:if="{{editing}}">
-    <view class="heading">{{course ? course.subject + ' · ' + course.title : '新建班级'}}</view>
-    <block wx:if="{{!course}}">
-      <input data-field="subject" bindinput="fieldInput" class="input" maxlength="50" placeholder="课程名称" />
-      <input data-field="title" bindinput="fieldInput" class="input" maxlength="50" placeholder="班级名称" />
+  <view wx:if="{{mode === 'create' || mode === 'edit'}}">
+    <view class="heading">{{mode === 'create' ? '新建班级' : course.subject + ' · ' + course.title}}</view>
+    <block wx:if="{{mode === 'create'}}">
+      <input data-field="subject" bindinput="fieldInput" disabled="{{busy}}" class="input" maxlength="50" placeholder="课程名称" />
+      <input data-field="title" bindinput="fieldInput" disabled="{{busy}}" class="input" maxlength="50" placeholder="班级名称" />
     </block>
     <view class="section">学生名单</view>
     <view class="muted">每行填写学号和姓名，以空格或逗号分隔，最多 1000 人。请使用虚构名单。</view>
-    <textarea class="input roster" data-field="roster" bindinput="fieldInput" maxlength="-1" value="{{original}}" placeholder="001 学生甲" />
-    <button class="action" bindtap="save" disabled="{{busy}}" loading="{{busy}}">保存名单</button>
+    <textarea class="input roster" data-field="roster" bindinput="fieldInput" disabled="{{busy}}" maxlength="-1" value="{{original}}" placeholder="001 学生甲" />
+    <button class="action" bindtap="save" disabled="{{busy}}" loading="{{busy}}">{{busy ? '正在保存…' : '保存名单'}}</button>
     <view class="note" bindtap="cancel">取消</view>
   </view>
   <block wx:elif="{{course}}">
     <view class="heading">{{course.subject}} · {{course.title}}</view>
     <view class="panel box">
-      <navigator wx:if="{{course.active}}" class="action" url="/pages/round/index?id={{course.active}}">继续签到</navigator>
+      <button wx:if="{{course.active}}" class="action" bindtap="start" disabled="{{busy}}">继续签到</button>
       <view wx:else>
-        <view class="row timer">定时结束<switch color="#087663" checked="{{timed}}" bindchange="toggleTimer" /></view>
-        <input wx:if="{{timed}}" class="input" bindinput="timeInput" maxlength="3" type="number" placeholder="签到时长，1 至 720 分钟" />
-        <button class="action" bindtap="start" disabled="{{busy}}">发起签到</button>
+        <view class="row timer">定时结束<switch disabled="{{busy}}" color="#087663" checked="{{timed}}" bindchange="toggleTimer" /></view>
+        <input wx:if="{{timed}}" disabled="{{busy}}" class="input" bindinput="timeInput" maxlength="3" type="number" placeholder="签到时长，1 至 720 分钟" />
+        <button class="action" bindtap="start" disabled="{{busy}}" loading="{{starting}}">{{starting ? '正在发起签到…' : '发起签到'}}</button>
         <view wx:if="{{!enrolled}}" class="note">需要刷脸签到？请在开场前从下方名单录入人脸。</view>
       </view>
     </view>
     <view class="row">
-      <text class="heading">名单 · {{course.roster.length}} 人</text>
+      <text class="heading">名单 · {{course.size}} 人</text>
       <text wx:if="{{!course.active && !busy}}" class="link" bindtap="edit">编辑名单</text>
-      <text wx:else class="muted">签到期间不可修改</text>
+      <text wx:elif="{{course.active}}" class="muted">签到期间不可修改</text>
     </view>
     <view class="row">
-      <text class="muted">已录入人脸 {{enrolled}} / {{course.roster.length}}</text>
+      <text class="muted">已录入人脸 {{enrolled}} / {{course.size}}</text>
       <text class="link" bindtap="toggleMissing">{{missing ? '显示全部' : '只看未录入'}}</text>
     </view>
     <input class="input" placeholder="搜索学号或姓名" value="{{query}}" bindinput="filter" />
     <view class="empty" wx:if="{{!students.length}}">{{missing && !query ? '全班已录入' : '没有匹配的学生'}}</view>
     <view class="person row" wx:for="{{students}}" wx:key="number">
       <view class="grow">{{item.name}}<view class="muted">{{item.number}}</view></view>
-      <text wx:if="{{course.active || busy}}" class="muted">{{item.enrolled ? '已录入' : '未录入'}}</text>
+      <text wx:if="{{course.active}}" class="muted">{{item.enrolled ? '已录入' : '未录入'}}</text>
       <text wx:else class="chip {{item.enrolled ? 'soft' : ''}}" bindtap="manageFace" data-index="{{index}}">{{item.enrolled ? '已录入 · 管理' : '录入人脸'}} ›</text>
     </view>
   </block>
   <view class="note" wx:elif="{{busy}}">正在加载…</view>
-  <view class="link" wx:if="{{!editing && error}}" bindtap="load">重新加载班级</view>
+  <view class="link" wx:if="{{mode === 'detail' && error}}" bindtap="load">重新加载班级</view>
+  <view class="link" wx:if="{{mode === 'invalid'}}" bindtap="cancel">返回</view>
 </view>

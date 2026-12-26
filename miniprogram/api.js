@@ -41,6 +41,16 @@ function createClient(wx, platform, httpsOrigin) {
   return {
     enabled, local, request,
     username: () => session ? session.username : '',
+    // Redirects carry only the ID. Hand off the saved roster once within this login.
+    rememberCreatedCourse(detail) {
+      if (session && detail) session.createdCourse = detail
+    },
+    takeCreatedCourse(id) {
+      if (!session) return
+      const detail = session.createdCourse
+      delete session.createdCourse
+      if (detail && detail.id === id) return detail
+    },
     async login(register, username, password) {
       const data = await request(register ? '/register' : '/login', { username, password }, false)
       if (!data.username || !data.token) throw new Error('登录结果无效。')

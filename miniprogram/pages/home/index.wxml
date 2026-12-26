@@ -51,10 +51,10 @@
       </navigator>
       <view class="empty" wx:if="{{!dashboard.active.length}}">{{dashboard.classes ? '暂无进行中的场次' : '先创建班级并添加学生，再发起签到。'}}</view>
       <button wx:if="{{dashboard.classes}}" class="action" data-tab="1" bindtap="switchTab">选择班级发起签到</button>
-      <navigator wx:else class="action" url="/pages/course/index">创建第一个班级</navigator>
+      <navigator wx:else class="action" url="/pages/course/index?mode=create">创建第一个班级</navigator>
     </block>
     <block wx:elif="{{tab === 1}}">
-      <navigator class="action" url="/pages/course/index">＋ 新建班级</navigator>
+      <navigator class="action" url="/pages/course/index?mode=create">＋ 新建班级</navigator>
       <input wx:if="{{classes.length}}" class="input" placeholder="搜索课程或班级" bindinput="findClass" value="{{classQuery}}" />
       <view wx:if="{{!visibleClasses.length}}" class="empty">{{classes.length ? '没有匹配的班级' : '创建班级后，即可添加学生并录入人脸。'}}</view>
       <navigator wx:for="{{visibleClasses}}" wx:key="id" class="panel box" url="/pages/course/index?id={{item.id}}">

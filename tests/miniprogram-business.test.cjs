@@ -162,18 +162,215 @@ test('场次按刷脸、请假筛选，人数与总进度一致', () => {
   }
 })
 
+const sample = { id: 4, subject: '示例', title: '甲班', active: null,
+  roster: [{ number: '001', name: '甲', enrolled: true }, { number: '002', name: '乙', enrolled: false }] }
+
+test('新建必须显式进入，缺失或错误的编号不能进入保存表单', async () => {
+  const api = { request: () => assert.fail('不应提交') }
+  for (const options of [{}, { id: '0' }, { id: 'bad' }, { id: '-1' }, { id: '2.2' }]) {
+    const page = makePage('course', api)
+    page.onLoad(options)
+    await page.onShow()
+    assert.equal(page.data.mode, 'invalid')
+    await page.save()
+    await page.start()
+  }
+  const home = fs.readFileSync(path.join(__dirname, '../miniprogram/pages/home/index.wxml'), 'utf8')
+  assert.equal((home.match(/url="\/pages\/course\/index\?mode=create"/g) || []).length, 2)
+})
+
+test('取消编辑时刷新失败仍显示已保存名单，重试后更新录入状态', async () => {
+  let calls = 0
+  const page = makePage('course', { async request() {
+    calls++
+    if (calls === 2) throw new Error('读取失败')
+    return calls === 1 ? sample : { ...sample, roster: sample.roster.slice(1) }
+  } })
+  page.onLoad({ id: '4' })
+  await page.onShow()
+  page.edit()
+  assert.equal(page.data.original, '001 甲\n002 乙')
+  page.fieldInput(field('roster', '003 丙'))
+  await page.cancel()
+  assert.equal(page.data.mode, 'detail')
+  assert.equal(page.data.course.id, 4)
+  assert.equal(page.data.students.length, 2)
+  assert.equal(page.data.error, '读取失败')
+  await page.load()
+  assert.equal(page.data.enrolled, 0)
+  assert.equal(page.data.course.size, 1)
+})
+
+test('编辑保存仅提交一次，保留冲突检查和已录入学生，保存失败保留输入', async () => {
+  const bodies = []
+  let dialog
+  const page = makePage('course', { async request(url, body) {
+    if (!body) return sample
+    bodies.push(body)
+    if (bodies.length === 1) throw new Error('保存失败')
+    return { course: 4, detail: { ...sample, roster: sample.roster.slice(0, 1) } }
+  } }, { showModal(options) { assert.ok(!dialog); dialog = options } })
+  page.onLoad({ id: '4' })
+  await page.onShow()
+  page.edit()
+  page.fieldInput(field('roster', '001 甲'))
+  for (let i = 0; i < 2; i++) {
+    page.save()
+    page.save()
+    dialog.success({ confirm: true })
+    dialog.complete()
+    dialog = null
+    await new Promise(resolve => setImmediate(resolve))
+    if (!i) {
+      assert.equal(page.data.mode, 'edit')
+      assert.equal(page.fields.roster, '001 甲')
+    }
+  }
+  assert.equal(bodies.length, 2)
+  assert.equal(bodies[1].previous, '001 甲\n002 乙')
+  assert.equal(page.data.mode, 'detail')
+  assert.equal(page.data.students.length, 1)
+  assert.equal(page.data.enrolled, 1)
+})
+
+test('旧服务只返回班级编号时从详情页加载，跳转失败也不会重复保存', async () => {
+  let posts = 0
+  const api = { async request(url, body) {
+    if (body) { posts++; return { course: 4 } }
+    assert.equal(url, '/classes/4')
+    return sample
+  }, takeCreatedCourse() {} }
+  const page = makePage('course', api, { redirectTo(options) { options.fail() } })
+  page.onLoad({ mode: 'create' })
+  await page.save()
+  assert.equal(page.data.mode, 'detail')
+  assert.match(page.data.error, /已保存/)
+  await page.save()
+  assert.equal(posts, 1)
+  await page.load()
+  assert.equal(page.data.course.id, 4)
+  const reload = makePage('course', api)
+  reload.onLoad({ id: '4', saved: '1' })
+  await reload.onShow()
+  assert.equal(reload.data.mode, 'detail')
+})
+
+test('开场连点只发一次请求，跳转失败后继续进入同一场次', async () => {
+  let resolve
+  let posts = 0
+  const routes = []
+  const page = makePage('course', { async request(url, body) {
+    if (!body) return sample
+    assert.equal(url, '/rounds')
+    assert.equal(body.course, 4)
+    assert.equal(body.minutes, 2)
+    posts++
+    return new Promise(done => { resolve = done })
+  } }, { navigateTo(options) { routes.push(options) } })
+  page.onLoad({ id: '4' })
+  await page.onShow()
+  page.toggleTimer({ detail: { value: true } })
+  page.timeInput({ detail: { value: '2' } })
+  const pending = page.start()
+  await page.start()
+  assert.equal(page.data.starting, true)
+  resolve({ id: 17 })
+  await pending
+  await page.start()
+  assert.equal(routes.length, 1)
+  routes[0].fail()
+  routes[0].complete()
+  assert.match(page.data.error, /继续签到/)
+  assert.equal(page.data.mode, 'detail')
+  await page.start()
+  assert.deepEqual(routes.map(r => r.url), ['/pages/round/index?id=17', '/pages/round/index?id=17'])
+  assert.equal(posts, 1)
+})
+
+test('网页已开场时同步进行中的场次，不转到新建表单', async () => {
+  let active = null
+  const page = makePage('course', { async request(url) {
+    if (url === '/rounds') {
+      active = 11
+      throw Object.assign(new Error('班级正在签到'), { status: 409 })
+    }
+    return { ...sample, active }
+  } })
+  page.onLoad({ id: '4' })
+  await page.onShow()
+  await page.start()
+  assert.equal(page.data.course.active, 11)
+  assert.equal(page.data.mode, 'detail')
+})
+
+test('离开班级后迟到的开场响应不会强行打开场次', async () => {
+  const page = makePage('course', { async request(url) {
+    return url === '/rounds' ? { id: 17 } : sample
+  } }, { navigateTo() { assert.fail('不应跳转') } })
+  page.onLoad({ id: '4' })
+  await page.onShow()
+  const starting = page.start()
+  page.onUnload()
+  await starting
+  assert.equal(page.data.course.active, null)
+})
+
+test('从录入页返回刷新人脸进度，未录入筛选不改变开场班级', async () => {
+  let enrolled = false
+  const routes = []
+  const api = { async request(url, body) {
+    if (url === '/classes/4') return { ...sample, roster: [{ number: '002', name: '乙', enrolled }] }
+    assert.equal(url, '/rounds')
+    assert.equal(body.course, 4)
+    assert.equal(body.minutes, 0)
+    return { id: 8 }
+  } }
+  const page = makePage('course', api, { navigateTo({ url, complete }) {
+    routes.push(url)
+    if (complete) complete()
+  } })
+  page.onLoad({ id: '4' })
+  await page.onShow()
+  page.toggleMissing()
+  page.manageFace({ currentTarget: { dataset: { index: 0 } } })
+  page.onHide()
+  enrolled = true
+  await page.onShow()
+  assert.equal(page.data.enrolled, 1)
+  assert.equal(page.data.students.length, 0)
+  assert.equal(page.data.course.size, 1)
+  await page.start()
+  assert.deepEqual(routes, ['/pages/face/index?course=4&number=002', '/pages/round/index?id=8'])
+})
+
+test('新建后暂存的名单只交给本次登录的指定班级，不跨账号', async () => {
+  const api = createClient({ request(req) {
+    req.success({ statusCode: 200, data: { username: req.data.username, token: 'mock' } })
+  } }, 'devtools', '')
+  await api.login(false, 'mockA', 'fake-only')
+  api.rememberCreatedCourse(sample)
+  assert.equal(api.takeCreatedCourse(99), undefined)
+  api.rememberCreatedCourse(sample)
+  await api.logout()
+  await api.login(false, 'mockB', 'fake-only')
+  assert.equal(api.takeCreatedCourse(4), undefined)
+})
+
 // Opt in only against the disposable web/tests/mobile_http.py pair.
 test('本机 HTTP 联调：页面注册、建班、签到、报表、网页读取和退出', {
   skip: process.env.ATTENDANCE_TEST_LOCAL !== '1'
 }, async t => {
+  const requests = []
   const wx = {
     request(req) {
+      requests.push(req.url.split('/mobile/v1')[1])
       fetch(req.url.replace(':8765/', ':18765/'), { method: req.method, headers: req.header, body: JSON.stringify(req.data), redirect: 'error' })
         .then(async response => req.success({ statusCode: response.status, data: await response.json() }))
         .catch(req.fail)
     },
     reLaunch() {},
-    navigateTo({ url }) { this.route = url },
+    redirectTo({ url }) { this.route = url },
+    navigateTo({ url, complete }) { this.route = url; complete() },
     showToast({ title }) { assert.fail(title) }
   }
   const api = createClient(wx, 'devtools', '')
@@ -189,20 +386,35 @@ test('本机 HTTP 联调：页面注册、建班、签到、报表、网页读�
   }
   await home.submitAccount()
   assert.equal(home.data.dashboard.classes, 0)
-  const course = makePage('course', api, wx)
-  course.onLoad({})
+  const create = makePage('course', api, wx)
+  create.onLoad({ mode: 'create' })
   for (const [key, value] of Object.entries({ subject: '活动', title: '虚构组', roster: '001 甲\n002 乙' })) {
-    course.fieldInput(field(key, value))
+    create.fieldInput(field(key, value))
   }
-  await course.save()
-  assert.equal(course.data.course.roster[0].number, '001')
+  const before = requests.length
+  await Promise.all([create.save(), create.save()])
+  assert.match(wx.route, /^\/pages\/course\/index\?id=\d+&saved=1$/)
+  const options = Object.fromEntries(new URL(wx.route, 'http://localhost').searchParams)
+  const course = makePage('course', api, wx)
+  course.onLoad(options)
+  await course.onShow()
+  assert.deepEqual(requests.slice(before), ['/classes'])
+  assert.equal(course.data.students[0].number, '001')
+  assert.equal(course.data.mode, 'detail')
+  assert.equal(api.takeCreatedCourse(Number(options.id)), undefined)
   await course.start()
+  assert.match(wx.route, /^\/pages\/round\/index\?id=\d+$/)
   const id = new URL(wx.route, 'http://localhost').searchParams.get('id')
   const round = makePage('round', api, wx)
   round.onLoad({ id })
   round.visible = true
   t.after(() => round.onUnload())
   await round.refresh()
+  const rebuilt = makePage('course', api, wx)
+  rebuilt.onLoad(options)
+  await rebuilt.onShow()
+  assert.equal(rebuilt.data.mode, 'detail')
+  assert.equal(rebuilt.data.course.active, Number(id))
   await round.change('/mark', { number: '001', method: 'manual' })
   await round.change('/mark', { number: '002', method: 'leave' })
   assert.equal(round.data.leave, 1)

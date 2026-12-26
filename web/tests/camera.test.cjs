@@ -348,6 +348,58 @@ test('remaining at the camera never stops scanning, even with legacy nameless re
   assert.deepEqual(s.posted,['A','B']);
   assert.equal(s.requests.length,1);
 });
+test('unmatched faces keep the hint and scan running until the next match',async()=>{
+  const s=classroom();
+  await s.enable.onclick();
+  const stream=s.video.srcObject;
+  const unmatched='没有明确匹配，请重新拍摄或使用手动签到。';
+  const blurry='画面模糊，请保持稳定并改善光线。';
+  const failed=error=>s.step(()=>s.response({error},422));
+  await s.step('A');
+  await s.step('A');
+  await s.step('B');
+  for(const message of [unmatched,unmatched,blurry,'未检测到人脸，请正对摄像头。']){
+    await failed(message);
+    assert.equal(s.el.matchText.textContent,'未录入人脸信息');
+    assert.equal(s.el.matchText.dataset.kind,'wait');
+    assert.equal(s.video.srcObject,stream);
+    assert.deepEqual(s.posted,['A']);
+  }
+  await s.step('B');
+  assert.match(s.el.matchText.textContent,/正在核对/);
+  assert.deepEqual(s.posted,['A']);
+  await failed(blurry);
+  assert.equal(s.el.matchText.textContent,blurry);
+  await failed(unmatched);
+  await s.step('A');
+  assert.equal(s.el.matchText.textContent,'学生A，已签到。');
+  await failed(blurry);
+  assert.equal(s.el.matchText.textContent,blurry);
+  await failed(unmatched);
+  await s.step('B');
+  assert.deepEqual(s.posted,['A']);
+  await s.step('B');
+  assert.equal(s.el.matchText.textContent,'学生B，签到成功！');
+  assert.deepEqual(s.posted,['A','B']);
+  assert.equal(s.requests.length,1);
+});
+test('pausing clears an unmatched hint without hiding subsequent camera errors',async()=>{
+  const s=classroom();
+  await s.enable.onclick();
+  const unknown=()=>s.response({error:'没有明确匹配，请重新拍摄或使用手动签到。'},422);
+  await s.step(unknown);
+  s.capture.onclick();
+  s.capture.onclick();
+  await s.step(()=>s.response({error:'未检测到人脸'},422));
+  assert.equal(s.el.matchText.textContent,'未检测到人脸');
+  await s.step(unknown);
+  const track=s.video.srcObject.track;
+  await s.step(()=>s.response({error:'人脸模块不可用，请使用手动签到。'},503));
+  assert.equal(s.error.textContent,'人脸模块不可用，请使用手动签到。');
+  assert.equal(track.stopped,true);
+  assert.equal(s.timers.size,0);
+  assert.deepEqual(s.posted,[]);
+});
 test('ambiguous foreground prompts the queue to step back and requires two fresh matches',async()=>{
   const s=classroom();
   await s.enable.onclick();

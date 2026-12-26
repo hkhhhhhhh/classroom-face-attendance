@@ -148,12 +148,15 @@ def create_mobile_app(target, clock=time.time, *, https_host=None, face_engine=N
         with tx() as (db, _):
             return {"classes": store.courses(db)}
 
+    def course_detail(db, cid):
+        current = store.course(db, cid)
+        ongoing = store.active(db, cid)
+        return {**current, "roster": store.roster(db, cid), "active": ongoing["id"] if ongoing else None}
+
     @app.get(PREFIX + "/classes/<int:cid>")
     def roster(cid):
         with tx() as (db, _):
-            current = store.course(db, cid)
-            ongoing = store.active(db, cid)
-            return {**current, "roster": store.roster(db, cid), "active": ongoing["id"] if ongoing else None}
+            return course_detail(db, cid)
 
     @app.post(PREFIX + "/classes")
     def save():
@@ -166,7 +169,7 @@ def create_mobile_app(target, clock=time.time, *, https_host=None, face_engine=N
                 current = store.roster(db, cid)
                 require(body.get("previous") == roster_text(current), "名单已变化，请重新打开班级。", 409)
             cid = store.save_roster(db, body.get("subject"), body.get("title"), body.get("roster"), cid)
-            return {"course": cid}
+            return {"course": cid, "detail": course_detail(db, cid)}
 
     @app.get(PREFIX + "/rounds")
     def history():

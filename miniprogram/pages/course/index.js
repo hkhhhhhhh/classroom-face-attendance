@@ -1,51 +1,89 @@
+function validId(id) {
+  return Number.isSafeInteger(id) && id > 0 && id <= 2147483647
+}
+
 Page({
-  data: { course: null, editing: false, busy: false, original: '', error: '', timed: false,
+  data: { course: null, mode: 'detail', busy: false, starting: false, original: '', error: '', timed: false,
     students: [], enrolled: 0, query: '', missing: false },
 
   onLoad(options) {
     this.fields = {}
-    this.id = Number(options.id) || null
-    this.setData({ editing: !this.id })
+    if (options.mode === 'create' && options.id === undefined) {
+      this.setData({ mode: 'create' })
+      return
+    }
+    const id = Number(options.id)
+    if (!validId(id)) {
+      this.setData({ mode: 'invalid', error: '班级编号无效，请返回班级列表重新选择。' })
+      return
+    }
+    this.courseId = id
+    if (options.saved === '1') this.saved = getApp().api.takeCreatedCourse(id)
   },
 
   onShow() {
-    if (this.id && !this.data.editing) this.load()
+    this.hidden = false
+    if (this.saved) {
+      this.showCourse(this.saved)
+      this.saved = null
+      return
+    }
+    if (this.data.mode === 'detail') return this.load()
+  },
+
+  onHide() {
+    this.hidden = true
+  },
+
+  onUnload() {
+    this.disposed = true
   },
 
   async load() {
-    this.minutes = ''
-    this.setData({ busy: true, error: '', timed: false })
+    if (this.data.busy || this.disposed || this.data.mode !== 'detail' || !this.courseId) return
+    this.setData({ busy: true, error: '' })
     try {
-      const course = await getApp().api.request('/classes/' + this.id)
-      const original = course.roster.map(r => r.number + ' ' + r.name).join('\n')
-      this.setData({ course, original, editing: false,
-        enrolled: course.roster.filter(r => r.enrolled).length })
-      this.filter()
+      const course = await getApp().api.request('/classes/' + this.courseId)
+      if (!this.disposed) this.showCourse(course)
     } catch (error) {
-      this.setData({ error: error.message, course: null })
-    } finally {
-      this.setData({ busy: false })
+      if (!this.disposed) this.setData({ error: error.message, busy: false })
     }
   },
 
-  filter(event) {
-    const query = event ? event.detail.value : this.data.query
+  showCourse(course) {
+    const { roster, ...summary } = course
+    this.roster = roster
+    this.fields = {}
+    this.minutes = ''
+    // Only send the visible rows to the renderer. Build the edit text on demand.
+    this.setData({ course: { ...summary, size: roster.length }, mode: 'detail',
+      original: '', busy: false, timed: false, error: '',
+      enrolled: roster.filter(r => r.enrolled).length,
+      students: this.filtered(this.data.query, this.data.missing) })
+  },
+
+  filtered(query, missing) {
     const keyword = query.trim().toLowerCase()
-    const students = this.data.course.roster.filter(r => (!this.data.missing || !r.enrolled) &&
+    return this.roster.filter(r => (!missing || !r.enrolled) &&
       (r.name.toLowerCase().includes(keyword) || r.number.toLowerCase().includes(keyword)))
-    this.setData({ query, students })
+  },
+
+  filter(event) {
+    const query = event.detail.value
+    this.setData({ query, students: this.filtered(query, this.data.missing) })
   },
 
   toggleMissing() {
-    this.setData({ missing: !this.data.missing })
-    this.filter()
+    const missing = !this.data.missing
+    this.setData({ missing, students: this.filtered(this.data.query, missing) })
   },
 
   manageFace(event) {
-    if (this.data.busy || this.data.course.active) return
+    if (this.data.busy || this.data.mode !== 'detail' || !this.data.course || this.data.course.active) return
     const student = this.data.students[event.currentTarget.dataset.index]
+    if (!student) return
     const open = () => wx.navigateTo({
-      url: '/pages/face/index?course=' + this.id + '&number=' + encodeURIComponent(student.number)
+      url: '/pages/face/index?course=' + this.courseId + '&number=' + encodeURIComponent(student.number)
     })
     if (!student.enrolled) return open()
     wx.showActionSheet({
@@ -65,24 +103,31 @@ Page({
     if (this.data.busy) return
     this.setData({ busy: true })
     try {
-      await getApp().api.request('/classes/' + this.id + '/face', { name, number, remove: true })
+      await getApp().api.request('/classes/' + this.courseId + '/face', { name, number, remove: true })
+      if (this.disposed) return
+      this.setData({ busy: false })
       await this.load()
-      wx.showToast({ title: '模板已移除' })
+      if (!this.disposed) wx.showToast({ title: '模板已移除' })
     } catch (error) {
+      if (this.disposed) return
       this.setData({ busy: false, error: error.message })
       wx.showToast({ title: error.message, icon: 'none' })
     }
   },
 
   edit() {
-    this.fields = { roster: this.data.original }
-    this.setData({ editing: true, error: '' })
+    if (this.data.busy || this.data.mode !== 'detail' || !this.data.course || this.data.course.active) return
+    const original = this.roster.map(r => r.number + ' ' + r.name).join('\n')
+    this.fields = { roster: original }
+    this.setData({ mode: 'edit', original, error: '' })
   },
 
   cancel() {
-    if (this.data.busy) return
-    if (this.id) this.load()
-    else wx.navigateBack()
+    if (this.data.busy || this.confirming) return
+    if (this.data.mode !== 'edit') return wx.navigateBack()
+    this.fields = {}
+    this.setData({ mode: 'detail', original: '', error: '' })
+    return this.load()
   },
 
   toggleTimer(event) {
@@ -99,46 +144,92 @@ Page({
   },
 
   save() {
-    if (this.data.busy) return
+    if (this.data.busy || this.confirming || this.disposed) return
     const values = { ...this.fields }
-    if (!this.id) return this.persist(values)
+    if (this.data.mode === 'create') return this.persist(values)
+    if (this.data.mode !== 'edit') return
+    this.confirming = true
     wx.showModal({
       title: '保存整份名单？',
       content: '删除学生或修改姓名会移除对应的人脸模板。历史签到名单不变。',
       confirmText: '保存名单',
       success: result => {
-        if (result.confirm) this.persist({ course: this.id, roster: values.roster, previous: this.data.original })
-      }
+        if (result.confirm && !this.disposed) {
+          this.persist({ course: this.courseId, roster: values.roster, previous: this.data.original })
+        }
+      },
+      complete: () => { this.confirming = false }
     })
   },
 
   async persist(body) {
+    const api = getApp().api
+    const creating = this.data.mode === 'create'
     this.setData({ busy: true, error: '' })
     try {
-      const response = await getApp().api.request('/classes', body)
-      this.id = response.course
-      this.setData({ editing: false })
-      await this.load()
+      const { course, detail } = await api.request('/classes', body)
+      if (this.disposed) return
+      if (!validId(course) || (!creating && course !== this.courseId)) {
+        throw new Error('未收到正确的班级编号，请返回班级列表核对。')
+      }
+      this.courseId = course
+      const saved = detail && detail.id === course && Array.isArray(detail.roster) ? detail : null
+      if (creating) {
+        // Replace the creation route so returning or reloading cannot recreate the form.
+        if (saved) api.rememberCreatedCourse(saved)
+        wx.redirectTo({
+          url: '/pages/course/index?id=' + course + '&saved=1',
+          fail: () => {
+            if (saved) api.takeCreatedCourse(course)
+            if (this.disposed) return
+            this.setData({ mode: 'detail', busy: false, error: '名单已保存，请重新加载班级。' })
+          }
+        })
+      } else if (saved) {
+        this.showCourse(saved)
+      } else {
+        // Older local servers return just the course ID.
+        this.setData({ mode: 'detail', busy: false })
+        await this.load()
+      }
     } catch (error) {
-      this.setData({ busy: false, error: error.message })
+      if (!this.disposed) this.setData({ busy: false, error: error.message })
     }
   },
 
   async start() {
-    if (this.data.busy) return
+    if (this.data.busy || this.disposed || this.data.mode !== 'detail' || !this.courseId) return
+    if (this.data.course && this.data.course.active) return this.openRound(this.data.course.active)
     const minutes = this.data.timed ? Number(this.minutes) : 0
     if (this.data.timed && (!Number.isInteger(minutes) || minutes < 1 || minutes > 720)) {
       return this.setData({ error: '请填写 1 至 720 的整数分钟数。' })
     }
-    this.setData({ busy: true, error: '' })
+    if (!this.data.course) return
+    this.setData({ busy: true, error: '', starting: true })
     try {
-      const data = await getApp().api.request('/rounds', { course: this.id, minutes })
-      this.setData({ 'course.active': data.id })
-      wx.navigateTo({ url: '/pages/round/index?id=' + data.id })
+      const { id } = await getApp().api.request('/rounds', { course: this.courseId, minutes })
+      if (this.disposed) return
+      if (!validId(id)) throw new Error('场次编号无效，请刷新班级核对。')
+      this.setData({ 'course.active': id, starting: false, busy: !this.hidden })
+      if (!this.hidden) this.openRound(id)
     } catch (error) {
-      this.setData({ error: error.message })
-    } finally {
-      this.setData({ busy: false })
+      if (this.disposed) return
+      this.setData({ busy: false, starting: false, error: error.message })
+      // A prior POST may have succeeded even when its response was lost.
+      if (error.status === 409) await this.load()
     }
+  },
+
+  openRound(id) {
+    this.setData({ busy: true, error: '' })
+    wx.navigateTo({
+      url: '/pages/round/index?id=' + id,
+      fail: () => {
+        if (!this.disposed) this.setData({ error: '场次已创建，页面打开失败，请点“继续签到”。' })
+      },
+      complete: () => {
+        if (!this.disposed) this.setData({ busy: false })
+      }
+    })
   }
 })

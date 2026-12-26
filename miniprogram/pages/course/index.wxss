@@ -7,3 +7,7 @@
 .timer {
   margin-bottom: 24rpx;
 }
+button.action[disabled] {
+  background: #486f67;
+  color: #fff;
+}

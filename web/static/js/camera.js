@@ -139,7 +139,7 @@ function createCameraPicker(dialog, resetMatch, onReady=()=>{}) {
 function startContinuousScan({active, complete, readFrame, identify, record, show, onError}) {
   const controller=new AbortController();
   const live=()=>!controller.signal.aborted && active();
-  let timer, previous=null, finishedHere=false;
+  let timer, previous=null, finishedHere=false, unmatched=false;
 
   function stop(){
     clearTimeout(timer);
@@ -153,6 +153,7 @@ function startContinuousScan({active, complete, readFrame, identify, record, sho
     try{
       if(complete()){
         previous=null;
+        unmatched=false;
         if(!finishedHere)show('全班已签到。','success');
         delay=1500;
         return;
@@ -167,6 +168,7 @@ function startContinuousScan({active, complete, readFrame, identify, record, sho
       const started=performance.now();
       const match=await identify(frame,controller.signal);
       if(!live())return;
+      unmatched=false;
       if(match.alreadySigned){
         previous=null;
         // Older servers return only the flag. Don't stop the stream or
@@ -191,7 +193,9 @@ function startContinuousScan({active, complete, readFrame, identify, record, sho
       if(!live())return;
       previous=null;
       if(error.status===422){
-        show(error.message,'wait');
+        // As in the mini program, keep the identity hint across retryable frames.
+        if(error.message.startsWith('没有明确匹配'))unmatched=true;
+        show(unmatched ? '未录入人脸信息' : error.message,'wait');
       }else{
         stop();
         onError(error);

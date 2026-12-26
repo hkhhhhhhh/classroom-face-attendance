@@ -74,6 +74,7 @@ test('录入须手动拍摄、画质失败可重试、成功释放相机且不�
   s.page.capture()
   await s.send(frame)
   assert.equal(s.page.data.saving, false)
+  assert.equal(s.page.data.message, '模糊')
   s.answer = () => ({ success: true })
   s.time += 700
   s.page.capture()
@@ -112,6 +113,37 @@ test('扫描串行请求，模糊帧清除旧姓名，后台停止且不结束�
   assert.equal(s.stops, 1)
   assert.equal(s.calls.at(-1).url, '/rounds/1/stop')
   assert.equal(s.calls.some(c => c.url.endsWith('/end')), false)
+})
+
+test('身份不明确时持续显示未录入，连续扫描不中断，换人后正常确认和签到', async t => {
+  const s = setup(t)
+  await s.load()
+  await s.open()
+  s.answer = () => ({ status: 'pending', name: '甲', number: '001' })
+  await s.send(frame)
+  const unmatched = '没有明确匹配，请重新拍摄或使用手动签到。'
+  for (const message of [unmatched, unmatched, '画面模糊，请保持稳定并改善光线。', '未检测到人脸，请正对摄像头。', unmatched]) {
+    s.time += 700
+    s.answer = () => { throw Object.assign(new Error(message), { status: 422 }) }
+    await s.send(frame)
+    assert.equal(s.page.data.message, '未录入人脸信息')
+    assert.equal(s.page.data.result, '')
+    assert.equal(s.page.data.streaming, true)
+    assert.equal(s.stops, 0)
+  }
+  for (const status of ['pending', 'signed', 'already']) {
+    s.time += 1400
+    s.answer = () => ({ status, name: '乙', number: '002' })
+    await s.send(frame)
+    assert.equal(s.page.data.result, '乙 · 002')
+    assert.equal(s.page.data.message, { pending: '正在确认，请保持稳定', signed: '签到成功', already: '已签到' }[status])
+  }
+  assert.deepEqual(s.calls.filter(c => c.url.endsWith('/match')).map(c => c.body.seq), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert.equal(s.calls.filter(c => c.url.endsWith('/scan')).length, 1)
+  s.time += 700
+  s.answer = () => { throw Object.assign(new Error('未检测到人脸'), { status: 422 }) }
+  await s.send(frame)
+  assert.equal(s.page.data.message, '未检测到人脸')
 })
 
 test('关闭后不采纳迟到的识别结果，断流超时会释放相机', async t => {

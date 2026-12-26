@@ -143,6 +143,7 @@ Page({
       if (!['pending', 'signed', 'already'].includes(response.status) || !response.name || !response.number) {
         throw new Error('识别结果异常，请返回核对签到记录。')
       }
+      s.unmatched = false
       const pending = response.status === 'pending'
       this.setData({ result: response.name + ' · ' + response.number, tone: pending ? '' : 'ok',
         message: pending ? '正在确认，请保持稳定' : response.status === 'already' ? '已签到' : '签到成功' })
@@ -150,7 +151,11 @@ Page({
     } catch (err) {
       if (this.session !== s) return
       if (err.status === 422) {
-        this.setData({ tone: 'hint', message: err.message, result: '', saving: false })
+        // The local API uses 422 for both frame quality and an uncertain identity.
+        // Keep the latter hint between people until a match or a new scan.
+        if (!enroll && err.message.startsWith('没有明确匹配')) s.unmatched = true
+        const message = s.unmatched ? '未录入人脸信息' : err.message
+        this.setData({ tone: 'hint', message, result: '', saving: false })
       } else {
         this.finish(err instanceof TypeError ? '当前环境不支持画面编码，请检查微信版本。' : err.message, 'hint')
       }

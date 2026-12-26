@@ -119,6 +119,18 @@ class MobileTest(unittest.TestCase):
         self.call("/classes", token, body=dict(CLASS, course=cid, previous="003 学生丙"))
         self.assertEqual(self.call(path, token)["total"], 2)
 
+    def test_save_returns_current_roster_without_templates(self):
+        self.setup_faces()
+        self.call(self.course + "/face", self.token, body=self.student)
+        edited = dict(course=self.cid, previous=CLASS["roster"], roster="003 同学丙\n001 同学甲")
+        saved = self.call("/classes", self.token, body=edited)
+        self.assertEqual(saved["course"], self.cid)
+        self.assertEqual(saved["detail"], self.call(self.course, self.token))
+        self.assertEqual(saved["detail"]["roster"], [
+            {"number": "001", "name": "同学甲", "enrolled": True},
+            {"number": "003", "name": "同学丙", "enrolled": False}])
+        self.call("/classes", self.token, 409, edited)
+
     def test_isolation(self):
         a = self.call("/register", body=USER)["token"]
         b = self.call("/register", body=dict(USER, username="Test乙"))["token"]
@@ -206,7 +218,22 @@ class MobileTest(unittest.TestCase):
         self.call(url, a, body=dict(number="001", name="同学甲", remove=True))
         self.assertFalse(self.call(self.course, a)["roster"][0]["enrolled"])
         rid = self.call("/rounds", a, body=dict(course=self.cid, minutes=0))["id"]
+        self.assertFalse(self.call(f"/rounds/{rid}", a)["canScan"])
         self.call(f"/rounds/{rid}/scan", a, 409, {})
+
+    def test_unmatched_keeps_scanning_without_marking(self):
+        self.begin()
+        self.assertTrue(self.call(self.path_round, self.token)["canScan"])
+        self.assertEqual(self.match(1, 40), "pending")
+        for seq in range(2, 6):
+            response = self.call(self.path_round + "/match", self.token, 422,
+                                 dict(scan=self.sid, seq=seq, image=frame(170 + seq)))
+            self.assertTrue(response["error"].startswith("没有明确匹配"))
+        self.assertEqual(self.match(6, 50), "pending")
+        self.assertEqual(self.call(self.path_round, self.token)["present"], 0)
+        self.assertEqual(self.match(7, 60), "signed")
+        self.assertEqual(self.match(8, 70), "already")
+        self.assertEqual(self.call(self.path_round, self.token)["present"], 1)
 
     def test_face_confirm_and_web(self):
         self.begin()
